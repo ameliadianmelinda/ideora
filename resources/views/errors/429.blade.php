@@ -10,7 +10,7 @@
         <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
         <link href="https://fonts.bunny.net/css?family=inter:400,500,600,700" rel="stylesheet" />
         <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&display=swap" rel="stylesheet" />
-        <link rel="icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
+        <link rel="icon" type="image/png" href="{{ asset('assets/icon-images/ideora-icon.png') }}">
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
