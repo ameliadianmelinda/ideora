@@ -1,0 +1,328 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+    /* violet-600 (#7f22fe): white text on it passes WCAG AA (5.9:1); #8b5cf6 did not (4.2:1) */
+    --color-primary: var(--color-violet-600);
+    --color-primary-foreground: #ffffff;
+}
+
+/* Standard scrollbar properties only where ::-webkit-scrollbar is unsupported (Firefox): in Chrome and
+   Edge 121+ they would switch off the ::-webkit-scrollbar rules below (thin rounded thumb, violet hover). */
+@supports not selector(::-webkit-scrollbar) {
+    .custom-scrollbar {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    }
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 9999px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(139, 92, 246, 0.6);
+}
+
+/* ------------------------------------------------------------------------------------------
+   Dashboard look shared by the x-dash components (lp-*): fonts, cards, entrance, button shine.
+   In a layer, so Tailwind utilities on the same element still win.
+   ------------------------------------------------------------------------------------------ */
+@layer components {
+    .lp-body {
+        font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    }
+
+    .lp-heading-font,
+    .lp-heading {
+        font-family: 'Satoshi', 'Inter', ui-sans-serif, system-ui, sans-serif;
+        letter-spacing: -0.015em;
+    }
+
+    /* Card with a 1px border that lights up around the cursor (resources/js/motion.js sets --lp-x / --lp-y) */
+    .lp-card {
+        padding: 1px;
+        border-radius: 1rem;
+        background:
+            radial-gradient(360px circle at var(--lp-x, 50%) var(--lp-y, -45%), rgba(167, 139, 250, 0.5), transparent 60%),
+            rgba(255, 255, 255, 0.08);
+        transition: box-shadow 0.3s ease;
+    }
+
+    .lp-card:hover {
+        box-shadow: 0 24px 48px -32px rgba(139, 92, 246, 0.65);
+    }
+
+    .lp-card-active {
+        background:
+            radial-gradient(360px circle at var(--lp-x, 50%) var(--lp-y, -45%), rgba(196, 181, 253, 0.85), transparent 60%),
+            rgba(139, 92, 246, 0.45);
+    }
+
+    .lp-card-inner {
+        height: 100%;
+        border-radius: calc(1rem - 1px);
+        background: #100f1b;
+    }
+
+    /* Main blocks rise in when a page opens (new nodes from wire:navigate animate on insert too).
+       Stagger them from the view with style="--d: .1s" (default: no delay). */
+    .lp-reveal {
+        animation: lp-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) var(--d, 0s) backwards;
+    }
+
+    /* Soft light that sweeps over primary buttons on hover */
+    .lp-btn-shine {
+        position: relative;
+        overflow: hidden;
+        isolation: isolate;
+    }
+
+    .lp-btn-shine::after {
+        content: '';
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -75%;
+        width: 50%;
+        background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+        transform: skewX(-20deg);
+        pointer-events: none;
+        transition: left 0.7s ease;
+    }
+
+    .lp-btn-shine:hover::after {
+        left: 125%;
+    }
+
+    /* Very soft violet light behind page headers */
+    .lp-aurora {
+        background: radial-gradient(closest-side, rgba(139, 92, 246, 0.2), rgba(99, 102, 241, 0.07) 60%, transparent);
+        filter: blur(30px);
+        animation: lp-aurora 16s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes lp-rise {
+    from {
+        opacity: 0;
+        translate: 0 12px;
+    }
+
+    to {
+        opacity: 1;
+        translate: 0 0;
+    }
+}
+
+@keyframes lp-aurora {
+    from {
+        transform: scale(1);
+        opacity: 0.8;
+    }
+
+    to {
+        transform: translateX(6%) scale(1.08);
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lp-reveal,
+    .lp-aurora {
+        animation: none;
+    }
+
+    .lp-btn-shine::after {
+        display: none;
+    }
+}
+
+/* Dashboard shell: a desktop sidebar the user collapsed stays hidden from the first paint of a full page load.
+   The inline <head> script in layouts/dashboard.blade.php sets data-sidebar="closed" on <html> from localStorage
+   ('ideora.sidebar'); Alpine's init() removes it again, as the sidebar's own :class takes over from there.
+   Unlayered on purpose, so it beats the aside's `flex` utility. */
+@media (width >= 48rem) {
+    html[data-sidebar='closed'] #dashboard-sidebar {
+        display: none;
+    }
+}
+
+/* PRD markdown in the project studio (rendered HTML inside <article class="lp-prose">) */
+.lp-prose {
+    color: #d4d4d8;
+    font-size: 0.9375rem;
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+}
+
+.lp-prose > :first-child {
+    margin-top: 0;
+}
+
+.lp-prose > :last-child {
+    margin-bottom: 0;
+}
+
+.lp-prose :is(h1, h2, h3, h4) {
+    color: #fff;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+}
+
+.lp-prose h1 {
+    font-size: 1.5rem;
+    margin: 2rem 0 1rem;
+}
+
+.lp-prose h2 {
+    font-size: 1.1875rem;
+    margin: 2rem 0 0.75rem;
+    padding-top: 1.75rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.lp-prose h2:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+.lp-prose h3 {
+    font-size: 1.0625rem;
+    margin: 1.5rem 0 0.5rem;
+}
+
+.lp-prose h4 {
+    font-size: 0.9375rem;
+    margin: 1.25rem 0 0.5rem;
+}
+
+.lp-prose p {
+    margin: 0.75rem 0;
+}
+
+.lp-prose :is(ul, ol) {
+    margin: 0.75rem 0;
+    padding-left: 1.5rem;
+}
+
+.lp-prose ul {
+    list-style: disc;
+}
+
+.lp-prose ol {
+    list-style: decimal;
+}
+
+.lp-prose li {
+    margin: 0.375rem 0;
+    padding-left: 0.25rem;
+}
+
+.lp-prose li::marker {
+    color: #a78bfa;
+}
+
+.lp-prose li > :is(ul, ol) {
+    margin: 0.25rem 0;
+}
+
+.lp-prose strong {
+    color: #fff;
+    font-weight: 600;
+}
+
+.lp-prose a {
+    color: #c4b5fd;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.lp-prose code {
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.375rem;
+    background: rgba(255, 255, 255, 0.06);
+    color: #e4e4e7;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.85em;
+}
+
+.lp-prose pre {
+    margin: 1rem 0;
+    padding: 1rem;
+    overflow-x: auto;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 0.75rem;
+    background: rgba(0, 0, 0, 0.3);
+}
+
+.lp-prose pre code {
+    padding: 0;
+    background: none;
+}
+
+.lp-prose blockquote {
+    margin: 1rem 0;
+    padding-left: 1rem;
+    border-left: 3px solid #8b5cf6;
+    color: #a1a1aa;
+}
+
+.lp-prose hr {
+    margin: 2rem 0;
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.lp-prose table {
+    width: 100%;
+    margin: 1rem 0;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-collapse: separate;
+    border-spacing: 0;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.6;
+}
+
+.lp-prose :is(th, td) {
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    text-align: left;
+    vertical-align: top;
+}
+
+.lp-prose th {
+    background: rgba(255, 255, 255, 0.03);
+    color: #a1a1aa;
+    font-weight: 500;
+}
+
+.lp-prose thead tr:first-child > th:first-child {
+    border-top-left-radius: 0.75rem;
+}
+
+.lp-prose thead tr:first-child > th:last-child {
+    border-top-right-radius: 0.75rem;
+}
+
+.lp-prose tbody tr:last-child > td {
+    border-bottom: 0;
+}

@@ -1,0 +1,3 @@
+- Phone screen 390px wide. Root: <div class="min-h-screen {{page_bg}} px-5 pb-28 pt-4">. Top bar: round icon buttons (h-10 w-10 {{control_radius}} bg-white shadow-sm ring-1 ring-black/5) for menu or back, a compact title or context line, and an avatar photo or one action on the right.
+- One column, at most 2 columns for small tiles. Featured items may use a horizontal carousel (flex gap-3 overflow-x-auto, items w-32 to w-44 shrink-0).
+- The screen's primary action is a full-width button (h-12 {{control_radius}}) at the end of the content, optionally next to one round secondary button. At most one floating summary bar above the bottom navigation (fixed inset-x-5 bottom-24); if you use it, the root needs pb-48 so nothing is hidden behind it.
