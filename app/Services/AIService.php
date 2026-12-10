@@ -240,7 +240,7 @@ class AIService
             if ($provider === 'openrouter') {
                 $request->withHeaders([
                     'HTTP-Referer' => config('app.url', 'http://localhost:8000'),
-                    'X-Title' => config('app.name', 'BuatJalan'),
+                    'X-Title' => config('app.name', 'Ideora'),
                 ]);
             }
 

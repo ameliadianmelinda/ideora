@@ -6,4 +6,4 @@ Disallow: /auth/
 Disallow: /api/
 
 # Lokasi sitemap jika nanti sudah di-deploy secara online
-Sitemap: https://buatjalan.com/sitemap.xml
+Sitemap: https://ideora.com/sitemap.xml

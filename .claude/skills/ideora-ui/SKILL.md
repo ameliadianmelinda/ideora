@@ -1,9 +1,9 @@
----
-name: buatjalan-ui
-description: Panduan UI/UX dan design system BuatJalan (dark theme, aksen ungu, Satoshi + Inter, Tailwind CSS v4, Livewire 4, Alpine.js, komponen x-dash). Gunakan setiap kali membuat atau mengubah tampilan di project ini, seperti halaman, komponen, modal, form, tabel, tombol, atau file Blade di resources/views.
+﻿---
+name: ideora-ui
+description: Panduan UI/UX dan design system Ideora (dark theme, aksen ungu, Satoshi + Inter, Tailwind CSS v4, Livewire 4, Alpine.js, komponen x-dash). Gunakan setiap kali membuat atau mengubah tampilan di project ini, seperti halaman, komponen, modal, form, tabel, tombol, atau file Blade di resources/views.
 ---
 
-# Panduan UI/UX BuatJalan
+# Panduan UI/UX Ideora
 
 Gaya: clean, rapi, lega, dan enak dilihat (terinspirasi template Luro). Tampilan dashboard sengaja lebih kalem daripada landing page.
 Jangan menambah warna, font, atau library UI baru kecuali diminta.

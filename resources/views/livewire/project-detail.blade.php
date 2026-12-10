@@ -353,14 +353,14 @@
             if (! source) return;
 
             // The screen tells its background colour so the phone status bar matches it
-            if (data.type === 'buatjalan-bg') {
+            if (data.type === 'ideora-bg') {
                 const id = Number(source.closest('[data-frame]').dataset.screenId);
                 if (typeof data.color === 'string' && /^(rgba?|oklch|oklab|lab|lch|color)\([\w\s.,%/-]+\)$/.test(data.color) && ! /^rgba\(0, 0, 0, 0\)$/.test(data.color)) {
                     this.frameBg = Object.assign({}, this.frameBg, { [id]: data.color });
                 }
                 return;
             }
-            if (data.type !== 'buatjalan-nav' || typeof data.slug !== 'string') return;
+            if (data.type !== 'ideora-nav' || typeof data.slug !== 'string') return;
             const target = Array.from(this.$root.querySelectorAll('[data-frame]')).find((el) => el.dataset.screenSlug === data.slug);
             if (! target) {
                 this.notify('Layar itu belum ada di prototype ini.');

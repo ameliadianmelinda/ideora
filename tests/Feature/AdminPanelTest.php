@@ -25,7 +25,7 @@ class AdminPanelTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected const ADMIN_EMAIL = 'admin@buatjalan.test';
+    protected const ADMIN_EMAIL = 'admin@ideora.test';
 
     protected const ADMIN_PASSWORD = 'rahasia-admin-1';
 
@@ -49,7 +49,7 @@ class AdminPanelTest extends TestCase
     protected function admin(): User
     {
         $admin = User::factory()->create([
-            'name' => 'Admin BuatJalan',
+            'name' => 'Admin Ideora',
             'email' => self::ADMIN_EMAIL,
             'password' => self::ADMIN_PASSWORD,
         ]);
@@ -183,7 +183,7 @@ class AdminPanelTest extends TestCase
         $googleUser = (new SocialiteUser)->map([
             'id' => 'google-admin',
             'nickname' => null,
-            'name' => 'Admin BuatJalan',
+            'name' => 'Admin Ideora',
             'email' => self::ADMIN_EMAIL,
             'avatar' => null,
         ])->setRaw(['email_verified' => true])->setToken('google-access-token');
@@ -497,7 +497,7 @@ class AdminPanelTest extends TestCase
 
     public function test_the_command_creates_a_verified_admin(): void
     {
-        $this->artisan('admin:create', ['--email' => ' Admin@BuatJalan.test ', '--name' => 'Admin Satu'])
+        $this->artisan('admin:create', ['--email' => ' Admin@Ideora.test ', '--name' => 'Admin Satu'])
             ->expectsQuestion(self::PASSWORD_QUESTION, self::ADMIN_PASSWORD)
             ->expectsQuestion(self::CONFIRM_QUESTION, self::ADMIN_PASSWORD)
             ->assertSuccessful();

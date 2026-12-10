@@ -96,7 +96,7 @@ class EmailVerificationTest extends TestCase
         Notification::assertSentTo($user, VerifyEmail::class, function (VerifyEmail $notification) use ($user) {
             $mail = $notification->toMail($user);
 
-            return $mail->subject === 'Verifikasi email akun BuatJalan-mu'
+            return $mail->subject === 'Verifikasi email akun Ideora-mu'
                 && str_contains($mail->actionUrl, '/verifikasi-email/' . $user->id . '/');
         });
     }

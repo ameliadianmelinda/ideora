@@ -54,7 +54,7 @@
         default => ucfirst((string) $role),
     };
 
-    // Shared class strings (complete Tailwind class names; see .claude/skills/buatjalan-ui).
+    // Shared class strings (complete Tailwind class names; see .claude/skills/ideora-ui).
     // Controls are 40px tall on phones (touch targets) and return to their compact size from sm:/md: up.
     $navItem = 'group relative flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm transition-colors md:h-9';
     $navItemOn = 'bg-violet-500/[0.12] font-medium text-white';

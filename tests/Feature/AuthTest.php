@@ -558,15 +558,15 @@ class AuthTest extends TestCase
 
         $mail = $sent->toMail($user);
 
-        $this->assertSame('Buat kata sandi baru untuk BuatJalan', $mail->subject);
+        $this->assertSame('Buat kata sandi baru untuk Ideora', $mail->subject);
         $this->assertSame('Halo!', $mail->greeting);
         $this->assertSame('Buat kata sandi baru', $mail->actionText);
         $this->assertStringStartsWith(url('/reset-kata-sandi/' . $sent->token), $mail->actionUrl);
         $this->assertStringContainsString('/reset-kata-sandi/' . $sent->token . '?', $mail->actionUrl);
         $this->assertStringContainsString('email=' . rawurlencode(self::EMAIL), $mail->actionUrl);
-        $this->assertContains('Kami menerima permintaan untuk membuat kata sandi baru untuk akun BuatJalan-mu.', $mail->introLines);
+        $this->assertContains('Kami menerima permintaan untuk membuat kata sandi baru untuk akun Ideora-mu.', $mail->introLines);
         $this->assertContains('Link ini berlaku 60 menit.', $mail->outroLines);
-        $this->assertSame('Salam, Tim BuatJalan', $mail->salutation);
+        $this->assertSame('Salam, Tim Ideora', $mail->salutation);
         $this->assertTrue(Password::broker()->tokenExists($user, $sent->token));
 
         // The link opens the reset form with the token and the email filled in

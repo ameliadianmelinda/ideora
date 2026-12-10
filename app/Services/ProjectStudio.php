@@ -300,8 +300,8 @@ class ProjectStudio
             . '<style type="text/tailwindcss">' . UiDesignSystem::tailwindTheme($style) . '</style>'
             . '<style>body{-webkit-font-smoothing:antialiased}*{scrollbar-width:none}*::-webkit-scrollbar{display:none}</style>'
             . '</head><body>' . $markup
-            . '<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;e.preventDefault();var h=a.getAttribute("href")||"";if(h.indexOf("#screen:")===0){parent.postMessage({type:"buatjalan-nav",slug:h.slice(8)},"*");}});document.addEventListener("submit",function(e){e.preventDefault();});'
-            . 'function bjBg(){var el=document.body.firstElementChild;if(el){parent.postMessage({type:"buatjalan-bg",color:getComputedStyle(el).backgroundColor},"*");}}window.addEventListener("load",function(){setTimeout(bjBg,150);setTimeout(bjBg,1200);});</script>'
+            . '<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;e.preventDefault();var h=a.getAttribute("href")||"";if(h.indexOf("#screen:")===0){parent.postMessage({type:"ideora-nav",slug:h.slice(8)},"*");}});document.addEventListener("submit",function(e){e.preventDefault();});'
+            . 'function bjBg(){var el=document.body.firstElementChild;if(el){parent.postMessage({type:"ideora-bg",color:getComputedStyle(el).backgroundColor},"*");}}window.addEventListener("load",function(){setTimeout(bjBg,150);setTimeout(bjBg,1200);});</script>'
             . '</body></html>';
     }
 }

@@ -49,7 +49,7 @@ class CreateAdmin extends Command
             return self::SUCCESS;
         }
 
-        $name = $admin?->name ?? trim((string) ($this->option('name') ?: $this->ask('Nama admin', 'Admin BuatJalan')));
+        $name = $admin?->name ?? trim((string) ($this->option('name') ?: $this->ask('Nama admin', 'Admin Ideora')));
         $password = (string) $this->secret('Kata sandi (minimal 8 karakter)');
         $confirmation = (string) $this->secret('Ulangi kata sandi');
 

@@ -1,6 +1,6 @@
 # LAPORAN PENGEMBANGAN SISTEM
 
-## PLATFORM "BUATJALAN" - AI-POWERED PRD & ROADMAP GENERATOR
+## PLATFORM "Ideora" - AI-POWERED PRD & ROADMAP GENERATOR
 
 ---
 
@@ -8,7 +8,7 @@
 
 Dalam era transformasi digital yang serba cepat, memulai sebuah proyek pengembangan perangkat lunak (software) sering kali terkendala oleh tahap perencanaan awal. Proses merancang spesifikasi sistem, memilih teknologi yang tepat (tech stack), memetakan struktur database, memperkirakan biaya infrastruktur, hingga menyusun panduan belajar (roadmap) bagi tim membutuhkan waktu berhari-hari bahkan berminggu-minggu.
 
-**BuatJalan** hadir sebagai platform SaaS (Software as a Service) inovatif berbasis kecerdasan buatan (Artificial Intelligence) yang dirancang untuk memecahkan hambatan tersebut. Hanya dengan memasukkan ide kasar aplikasi dalam satu kalimat, platform ini mampu merumuskan seluruh kebutuhan teknis proyek secara instan dalam hitungan detik. Platform ini ditujukan untuk membantu developer pemula, mahasiswa, product manager, hingga agensi perangkat lunak dalam mempercepat fase perencanaan teknis mereka.
+**Ideora** hadir sebagai platform SaaS (Software as a Service) inovatif berbasis kecerdasan buatan (Artificial Intelligence) yang dirancang untuk memecahkan hambatan tersebut. Hanya dengan memasukkan ide kasar aplikasi dalam satu kalimat, platform ini mampu merumuskan seluruh kebutuhan teknis proyek secara instan dalam hitungan detik. Platform ini ditujukan untuk membantu developer pemula, mahasiswa, product manager, hingga agensi perangkat lunak dalam mempercepat fase perencanaan teknis mereka.
 
 ---
 
@@ -25,7 +25,7 @@ Pengembangan aplikasi sering kali mengalami kegagalan di tahap awal atau mengala
 
 ### 3. TEKNOLOGI YANG DIGUNAKAN (TECH STACK)
 
-Platform BuatJalan dibangun menggunakan arsitektur modern berkinerja tinggi yang menjamin keamanan, responsivitas, dan skalabilitas sistem:
+Platform Ideora dibangun menggunakan arsitektur modern berkinerja tinggi yang menjamin keamanan, responsivitas, dan skalabilitas sistem:
 
 - **Laravel 12 (Backend Core)**: Digunakan sebagai fondasi utama aplikasi untuk mengelola sistem routing, query database yang aman, manajemen sesi, middleware keamanan (proteksi CSRF & XSS), serta integrasi pustaka eksternal.
 - **Livewire v3 (Reactivity Engine)**: Memungkinkan pembuatan antarmuka pengguna (UI) yang dinamis, interaktif, dan reaktif layaknya Single Page Application (SPA) tanpa perlu menulis kode Javascript yang rumit di sisi klien.
@@ -39,7 +39,7 @@ Platform BuatJalan dibangun menggunakan arsitektur modern berkinerja tinggi yang
 
 ### 4. PENJELASAN FITUR-FITUR SISTEM
 
-Sistem BuatJalan memiliki 9 modul fitur utama yang saling terintegrasi secara dinamis:
+Sistem Ideora memiliki 9 modul fitur utama yang saling terintegrasi secara dinamis:
 
 #### A. Autentikasi Pintar dengan Socialite (OAuth)
 
@@ -106,7 +106,7 @@ Sistem BuatJalan memiliki 9 modul fitur utama yang saling terintegrasi secara di
 
 ### 5. PENJELASAN ALUR & TAMPILAN HALAMAN (PAGES)
 
-Untuk memberikan gambaran operasional sistem, berikut adalah penjelasan alur dan visualisasi dari tiap halaman yang ada pada platform BuatJalan:
+Untuk memberikan gambaran operasional sistem, berikut adalah penjelasan alur dan visualisasi dari tiap halaman yang ada pada platform Ideora:
 
 #### A. Halaman Landing Page (Beranda Utama)
 
