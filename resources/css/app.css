@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import './theme.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
@@ -325,4 +326,24 @@
 
 .lp-prose tbody tr:last-child > td {
     border-bottom: 0;
+}
+
+/* PRD tables (wrapped in .lp-prose-table by project-detail): scroll sideways on phones instead of
+   squeezing the columns, and never break a word in the middle */
+.lp-prose .lp-prose-table {
+    margin: 1rem 0;
+    overflow-x: auto;
+}
+
+.lp-prose .lp-prose-table > table {
+    min-width: 32rem;
+    margin: 0;
+}
+
+.lp-prose .lp-prose-table :is(th, td) {
+    overflow-wrap: break-word;
+}
+
+.lp-prose .lp-prose-table .lp-prose-id {
+    white-space: nowrap;
 }

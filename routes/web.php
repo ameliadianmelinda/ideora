@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\HelpController;
 use App\Http\Controllers\Auth\EmailAuthController;
 use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\PasswordController;
@@ -50,6 +51,7 @@ Route::post('/logout', [SocialiteController::class, 'logout'])->name('logout');
 Route::get('/shared/project/{slug}', function ($slug) {
     $project = \App\Models\Project::with([
         'techStacks',
+        'milestones',
         'roadmaps',
         'dbSchemas.columns',
         'costs'
@@ -80,18 +82,23 @@ Route::get('/shared/project/{slug}', function ($slug) {
             $markdown .= "| Kolom | Tipe Data | Nullable | Keterangan |\n";
             $markdown .= "| :--- | :--- | :--- | :--- |\n";
             foreach ($schema->columns as $col) {
-                $markdown .= "| " . $col->name . " | " . $col->type . " | " . ($col->nullable ? 'Ya' : 'Tidak') . " | " . ($col->desc ?? '-') . " |\n";
+                // The AI stores "No" / "Yes" (text) for nullable, so read the text instead of its truthiness
+                $nullable = trim((string) $col->nullable);
+                $nullableLabel = match (true) {
+                    (bool) preg_match('/^(no|tidak|false|0|not\s*null|required|wajib)\b/i', $nullable) => 'Tidak',
+                    (bool) preg_match('/^(yes|ya|true|1|null|nullable|optional|opsional)\b/i', $nullable) => 'Ya',
+                    default => $nullable !== '' ? $nullable : '-',
+                };
+                $markdown .= "| " . $col->name . " | " . $col->type . " | " . $nullableLabel . " | " . ($col->desc ?? '-') . " |\n";
             }
             $markdown .= "\n";
         }
     }
 
     if ($project->roadmaps->isNotEmpty()) {
+        // Milestones and tasks (older projects: numbered steps), in Indonesian
         $markdown .= "## ROADMAP PENGEMBANGAN (DEVELOPMENT ROADMAP)\n";
-        foreach ($project->roadmaps as $index => $step) {
-            $markdown .= "### Langkah " . ($index + 1) . ": " . $step->title . " (" . $step->time . ")\n";
-            $markdown .= $step->description . "\n\n";
-        }
+        $markdown .= \App\Services\WorkPlan::markdown($project->milestones, $project->roadmaps, 'id') . "\n\n";
     }
 
     return response($markdown)
@@ -119,6 +126,10 @@ Route::prefix('admin')->middleware(['auth', EnsureUserIsAdmin::class])->name('ad
     Route::delete('workspaces/{workspace}', [AdminController::class, 'deleteWorkspace'])->name('workspaces.delete');
 
     Route::delete('projects/{project}', [AdminController::class, 'deleteProject'])->name('projects.delete');
+
+    // Questions sent from the help popup
+    Route::get('support', [AdminController::class, 'support'])->name('support');
+    Route::post('support/{inbox}/reply', [AdminController::class, 'replySupport'])->whereNumber('inbox')->name('support.reply');
 });
 
 Route::prefix('dashboard')->middleware(['auth', EnsureHasWorkspace::class])->group(function () {
@@ -152,6 +163,9 @@ Route::prefix('dashboard')->middleware(['auth', EnsureHasWorkspace::class])->gro
 
         return view('dashboard.home', compact('projects', 'workspaces'));
     })->name('dashboard.home');
+
+    // "Tanya tim" in the help popup (limits itself to a few questions an hour)
+    Route::post('help', [HelpController::class, 'ask'])->name('help.ask');
 
     // Dedicated Inbox route
     Route::get('inbox', function () {
@@ -199,6 +213,7 @@ Route::prefix('dashboard')->middleware(['auth', EnsureHasWorkspace::class])->gro
     Route::get('projects/{slug}', function ($slug) {
         $project = \App\Models\Project::with([
             'techStacks',
+            'milestones',
             'roadmaps',
             'dbSchemas.columns',
             'costs'

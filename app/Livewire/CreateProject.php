@@ -4,7 +4,6 @@ namespace App\Livewire;
 
 use App\Models\Project;
 use App\Models\TechStack;
-use App\Models\Roadmap;
 use App\Models\DbSchema;
 use App\Models\DbColumn;
 use App\Models\ProjectCost;
@@ -13,6 +12,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Log;
 use App\Services\AIService;
+use App\Services\ProjectSpecPrompt;
+use App\Services\WorkPlan;
 
 class CreateProject extends Component
 {
@@ -80,86 +81,9 @@ class CreateProject extends Component
             "- Target users: " . implode(', ', $this->q4) . "\n" .
             "- Coding skill level: " . implode(', ', $this->q5);
 
-        // 3. Detect empty or vague input
+        // 3. Prompt (standards, size limits and JSON shape live in ProjectSpecPrompt)
         $descTrimmed = trim($this->description);
-        $inputGuard = "";
-        if (mb_strlen($descTrimmed) < 10) {
-            $inputGuard = "PERINGATAN INPUT: Deskripsi pengguna sangat singkat/kosong (\"{$descTrimmed}\"). Kamu WAJIB tetap menghasilkan output JSON valid. Interpretasikan input secara kreatif — jika hanya berupa satu kata (misal 'toko', 'sekolah', 'chat'), kembangkan menjadi aplikasi lengkap yang logis berdasarkan kata kunci tersebut. Jika benar-benar kosong atau tidak bermakna, buatkan proyek contoh berupa 'Aplikasi Manajemen Tugas Sederhana' sebagai fallback.\n\n";
-        }
-
-        // 4. Craft prompt — Professional IT Project Manager
-        $prompt = "PERAN: Kamu adalah seorang IT Project Manager profesional berpengalaman 10+ tahun di industri software development Indonesia. Kamu memiliki keahlian mendalam dalam arsitektur sistem, perencanaan teknis, estimasi biaya infrastruktur, dan perancangan database relasional.
-
-INSTRUKSI INTI:
-- Hasilkan spesifikasi proyek software yang DETAIL dan PROFESIONAL layaknya dokumen perencanaan teknis perusahaan IT sesungguhnya.
-- Bahasa output WAJIB Bahasa Indonesia, namun istilah teknis (nama teknologi, tipe data SQL, HTTP method) tetap dalam bahasa Inggris.
-- JANGAN bertele-tele. Langsung ke inti. Setiap kalimat harus membawa informasi baru. Target total output maksimal 2500 token untuk menjaga kecepatan respons.
-- Output HARUS berupa raw JSON valid tanpa pembungkus markdown (jangan gunakan \`\`\`json).
-
-{$inputGuard}IDE PROYEK DARI PENGGUNA:
-\"{$descTrimmed}\"
-
-{$techPreference}
-
-{$refinementInfo}
-
-ATURAN KUALITAS OUTPUT:
-1. PRD (`prd_markdown`) harus menyertakan: ringkasan eksekutif, analisis masalah vs solusi (dalam tabel markdown), definisi peran pengguna, daftar fitur per modul/peran, alur bisnis utama (user journey), integrasi AI jika relevan, dan non-functional requirements (keamanan, performa, responsivitas).
-2. Database schema (`db_schemas`) WAJIB 100% konsisten dengan fitur dan peran yang disebutkan di PRD — setiap fitur bisnis harus tercermin dalam tabel dan kolomnya. Sertakan minimal kolom: id (PK), foreign keys yang relevan, timestamps (created_at, updated_at), dan kolom soft-delete jika sesuai.
-3. Roadmap (`roadmaps`) harus berupa checklist pemrograman konkret bertahap — BUKAN fase generik ('Desain', 'Development'). Setiap langkah harus menyebutkan secara spesifik: file apa yang dibuat, migration apa yang dijalankan, controller/model apa yang diimplementasi, atau command apa yang dieksekusi. Gunakan estimasi waktu realistis dalam format 'Hari X-Y'.
-4. Tech stack (`tech_stacks`) minimal 4 layer: Frontend, Backend, Database, Deployment. Tambahkan layer lain jika relevan (Authentication, Storage, Payment Gateway, AI/ML, dll).
-5. Biaya (`costs`) harus realistis untuk pasar Indonesia — pisahkan biaya sekali bayar (domain, SSL) dan biaya berulang (hosting/bulan, database/bulan). Jika bisa gratis (free tier), cantumkan harga 0.
-6. `first_deployment_cost` adalah total biaya one_time + 1 bulan pertama recurring.
-
-STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
-{
-  \"title\": \"Nama proyek yang deskriptif dan profesional\",
-  \"description\": \"Deskripsi singkat 1-2 kalimat dalam Bahasa Indonesia tentang apa aplikasi ini dan siapa penggunanya.\",
-  \"prd_markdown\": \"# PRD — [Judul Proyek]\\n\\n## 1. Ringkasan Eksekutif\\n...\\n\\n## 2. Masalah & Solusi\\n| # | Masalah | Solusi |\\n|---|---------|-------|\\n| 1 | ... | ... |\\n\\n## 3. Target Pengguna & Peran\\n...\\n\\n## 4. Fitur Utama per Modul\\n...\\n\\n## 5. Alur Bisnis Utama\\n...\\n\\n## 6. Integrasi AI (Jika Ada)\\n...\\n\\n## 7. Non-Functional Requirements\\n- Bahasa UI: Bahasa Indonesia\\n- Responsive: Ya (Mobile-first)\\n- Keamanan: CSRF, XSS protection, hashed passwords\\n- Performa: < 2 detik load time\",
-  \"first_deployment_cost\": 0,
-  \"tech_stacks\": [
-    {
-      \"layer\": \"Frontend\",
-      \"name\": \"React.js\",
-      \"icon\": \"🌐\",
-      \"description\": \"Penjelasan singkat peran teknologi ini dalam proyek (Bahasa Indonesia).\"
-    }
-  ],
-  \"roadmaps\": [
-    {
-      \"title\": \"Judul langkah konkret (misal: Setup Project & Konfigurasi Database)\",
-      \"time\": \"Hari 1-2\",
-      \"icon\": \"⚙️\",
-      \"description\": \"Instruksi langkah demi langkah yang spesifik dan teknis (Bahasa Indonesia).\"
-    }
-  ],
-  \"db_schemas\": [
-    {
-      \"table_name\": \"users\",
-      \"table_desc\": \"Penjelasan singkat fungsi tabel ini (Bahasa Indonesia)\",
-      \"columns\": [
-        {
-          \"name\": \"id\",
-          \"type\": \"BigInt (PK, Auto Increment)\",
-          \"nullable\": \"No\",
-          \"desc\": \"Penjelasan singkat kolom (Bahasa Indonesia)\"
-        }
-      ]
-    }
-  ],
-  \"costs\": [
-    {
-      \"type\": \"one_time\",
-      \"name\": \"Domain .com\",
-      \"price\": 150000
-    },
-    {
-      \"type\": \"recurring\",
-      \"name\": \"VPS Hosting / bulan\",
-      \"price\": 50000
-    }
-  ]
-}";
+        $prompt = ProjectSpecPrompt::forNewProject($descTrimmed, $techPreference, $refinementInfo);
 
         // 4. API Request
         try {
@@ -191,6 +115,8 @@ STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
                 'description' => $data['description'],
                 'prd_markdown' => $data['prd_markdown'],
                 'first_deployment_cost' => $data['first_deployment_cost'] ?? 0,
+                // Change ideas shown above the studio chat input
+                'chat_suggestions' => \App\Services\ProjectStudio::cleanSuggestions($data['next_suggestions'] ?? null) ?: null,
             ]);
 
             // Save Tech Stacks
@@ -206,18 +132,8 @@ STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
                 }
             }
 
-            // Save Roadmaps
-            if (!empty($data['roadmaps'])) {
-                foreach ($data['roadmaps'] as $step) {
-                    Roadmap::create([
-                        'project_id' => $project->id,
-                        'title' => $step['title'] ?? '',
-                        'time' => $step['time'] ?? '',
-                        'icon' => $step['icon'] ?? '📋',
-                        'description' => $step['description'] ?? '',
-                    ]);
-                }
-            }
+            // Save the work plan (milestones, then their tasks)
+            WorkPlan::save($project, $data);
 
             // Save Db Schemas & Columns
             if (!empty($data['db_schemas'])) {

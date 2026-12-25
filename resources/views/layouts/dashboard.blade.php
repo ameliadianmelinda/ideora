@@ -33,11 +33,13 @@
         ['id' => 'pricing', 'label' => 'Token & harga', 'href' => '/dashboard/pricing', 'icon' => 'gem', 'badge' => 0],
     ];
 
+    // Short answers in the help popup
     $faqs = [
-        ['q' => 'Apakah token bisa kedaluwarsa?', 'a' => 'Tidak. Token tidak punya masa berlaku dan tetap tersimpan di workspace-mu selama workspace itu tidak dihapus.'],
-        ['q' => 'Bagaimana cara merevisi proyek?', 'a' => 'Buka proyeknya, lalu tulis perubahan yang kamu mau di kolom chat proyek, misalnya: "tambahkan kolom telepon di tabel users". AI akan memperbarui PRD, tech stack, roadmap, database, dan estimasi biayanya. Setiap perubahan memakai ' . $editCost . ' token. Kalau hanya ingin mengganti judul atau deskripsi, pilih Ubah judul & deskripsi di menu titik tiga (⋯). Cara ini gratis.'],
-        ['q' => 'Bagaimana cara mengundang anggota?', 'a' => 'Buka Kelola workspace di menu samping, pilih tab Anggota, lalu masukkan email pengguna yang sudah terdaftar di ideora. Hanya pemilik workspace yang bisa mengundang.'],
-        ['q' => 'Kenapa halaman proyekku kosong?', 'a' => 'Pastikan koneksimu stabil, lalu muat ulang halaman. Kalau AI sempat timeout saat memproses, data proyek yang sudah tersimpan tetap aman.'],
+        ['q' => 'Apakah token bisa kedaluwarsa?', 'a' => 'Tidak. Token tetap tersimpan di workspace-mu selama workspace itu tidak dihapus.'],
+        ['q' => 'AI-nya gagal, apakah tokenku kembali?', 'a' => 'Ya. Kalau proyek baru gagal dibuat AI, token tidak dipotong. Kalau revisi lewat chat gagal, ' . $editCost . ' token otomatis dikembalikan. Layar tampilan yang gagal bisa diulang gratis.'],
+        ['q' => 'Bagaimana cara merevisi proyek?', 'a' => 'Buka proyeknya, lalu tulis perubahan yang kamu mau di chat, misalnya: "tambahkan kolom telepon di tabel users". Setiap pesan memakai ' . $editCost . ' token. Mengganti judul atau deskripsi gratis, lewat menu titik tiga (⋯).'],
+        ['q' => 'Bagaimana cara mengundang anggota?', 'a' => 'Buka Kelola workspace di menu samping, pilih tab Anggota, lalu masukkan email temanmu. Dia harus sudah punya akun ideora, dan undangannya muncul di Inbox-nya. Hanya pemilik workspace yang bisa mengundang.'],
+        ['q' => 'Kenapa halaman proyekku kosong?', 'a' => 'Cek koneksimu, lalu muat ulang halaman. Kalau proyeknya tidak ada di menu samping, buka Beranda. Di sana tampil proyek dari semua workspace-mu.'],
     ];
 
     // First letter for avatars, skipping leading digits/symbols ("3103_ Amelia" -> "A")
@@ -116,6 +118,7 @@
 
         {{-- Styles / Scripts --}}
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('partials.theme')
     </head>
     {{--
         Shell state. Pages and modals refer to these names (e.g. pricing reads activeWorkspace).
@@ -138,13 +141,14 @@
             activeSettingsTab: @js(($errors->getBag('password')->any() || session('password_cleared')) ? 'account' : 'general'),
             activeManageTab: 'tokens',
             helpModalOpen: false,
+            activeHelpTab: 'guide',
             cancelInviteModalOpen: false,
             cancelInviteId: null,
             cancelInviteName: '',
             kickMemberModalOpen: false,
             kickMemberUrl: '',
             kickMemberName: '',
-            darkMode: true,
+            darkMode: document.documentElement.dataset.theme !== 'light',
             init() {
                 if (this.sidebarOpen && ! this.sidebarRemembered()) this.sidebarOpen = false;
                 // First-paint marker from the <head> script; the sidebar's :class takes over from here
@@ -194,6 +198,7 @@
         }"
         x-init="checkSize()"
         @resize.window="checkSize()"
+        @ideora:theme.window="darkMode = $event.detail !== 'light'"
         @keydown.escape.window="closeTopLayer()"
         class="lp-body h-dvh overflow-hidden bg-zinc-950 text-white antialiased"
     >
@@ -375,6 +380,14 @@
                         </a>
                     @endif
 
+                    {{-- The project studio has no top bar, so its help button is here --}}
+                    @if ($focusMode)
+                        <button type="button" aria-haspopup="dialog" @click="helpModalOpen = true; activeHelpTab = 'guide'; closeMobileSidebar()" class="{{ $navItem }} {{ $navItemOff }}">
+                            <x-dash.icon name="help" :class="$navIconOff" />
+                            <span class="min-w-0 flex-1 truncate">Bantuan</span>
+                        </button>
+                    @endif
+
                     <button type="button" aria-haspopup="dialog" @click="settingsModalOpen = true; closeMobileSidebar()" class="{{ $navItem }} {{ $navItemOff }}">
                         <x-dash.icon name="settings" :class="$navIconOff" />
                         <span class="min-w-0 flex-1 truncate">Pengaturan</span>
@@ -453,7 +466,9 @@
                         </ol>
                     </nav>
 
-                    <button type="button" aria-haspopup="dialog" @click="helpModalOpen = true" class="inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-lg px-2.5 text-sm text-zinc-400 transition hover:bg-white/[0.05] hover:text-white md:h-9">
+                    <x-theme-toggle class="md:h-9 md:w-9" />
+
+                    <button type="button" aria-haspopup="dialog" @click="helpModalOpen = true; activeHelpTab = 'guide'" class="inline-flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 rounded-lg px-2.5 text-sm text-zinc-400 transition hover:bg-white/[0.05] hover:text-white md:h-9">
                         <x-dash.icon name="help" class="h-[18px] w-[18px]" />
                         <span class="sr-only sm:not-sr-only">Bantuan</span>
                     </button>
@@ -537,9 +552,8 @@
                             <div class="flex items-start justify-between gap-3 px-4 py-3">
                                 <div class="min-w-0">
                                     <h3 id="settings-appearance-title" class="{{ $sectionTitle }}">Tampilan</h3>
-                                    <p class="{{ $sectionDesc }}">Untuk sekarang ideora memakai Bahasa Indonesia dan tema gelap.</p>
+                                    <p class="{{ $sectionDesc }}">Pilih tema gelap atau terang. Bahasa lain segera hadir.</p>
                                 </div>
-                                <x-dash.badge variant="violet" class="shrink-0">Segera hadir</x-dash.badge>
                             </div>
                             <div class="flex items-center justify-between gap-3 px-4 py-3">
                                 <label for="settings-language" class="text-sm text-zinc-300">Bahasa</label>
@@ -553,11 +567,11 @@
                                 <button
                                     type="button"
                                     role="switch"
-                                    disabled
+                                    onclick="window.ideoraToggleTheme()"
                                     :aria-checked="darkMode"
                                     aria-labelledby="settings-theme-label"
-                                    class="inline-flex h-5 w-9 shrink-0 cursor-not-allowed items-center rounded-full border p-0.5 opacity-70 transition-colors"
-                                    :class="darkMode ? 'border-violet-500/40 bg-violet-500/30' : 'border-white/10 bg-white/[0.06]'"
+                                    class="inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 transition-colors"
+                                    :class="darkMode ? 'border-violet-500/40 bg-violet-500/30' : 'border-white/10 bg-white/20'"
                                 >
                                     <span class="h-3.5 w-3.5 rounded-full bg-white transition-transform" :class="darkMode ? 'translate-x-4' : 'translate-x-0'"></span>
                                 </button>
@@ -1002,74 +1016,159 @@
         </div>
 
         {{-- ================= HELP MODAL ================= --}}
+        {{-- A short guide, and a form to the team: questions go to /admin/support, the answer arrives in the Inbox.
+             It is sent with fetch, so the page behind it (e.g. a half-written project idea) stays as it is. --}}
         <div x-show="helpModalOpen" x-transition.opacity.duration.200ms class="{{ $modalOverlay }}" style="display: none;">
             <div class="absolute inset-0" @click="helpModalOpen = false" aria-hidden="true"></div>
-            <div x-show="helpModalOpen" x-transition x-trap="helpModalOpen" role="dialog" aria-modal="true" aria-labelledby="help-modal-title" class="{{ $modalPanel }} max-w-xl">
+            <div
+                x-show="helpModalOpen"
+                x-transition
+                x-trap="helpModalOpen"
+                x-data="{
+                    message: '',
+                    error: '',
+                    sending: false,
+                    sent: false,
+                    async send() {
+                        if (this.sending) return;
+                        this.sending = true;
+                        this.error = '';
+                        try {
+                            const response = await fetch(@js(route('help.ask')), {
+                                method: 'POST',
+                                headers: { 'X-CSRF-TOKEN': @js(csrf_token()), 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                                body: JSON.stringify({ message: this.message }),
+                            });
+                            const data = await response.json().catch(() => ({}));
+                            if (response.ok) {
+                                this.sent = true;
+                                this.message = '';
+                            } else if ([401, 419].includes(response.status)) {
+                                this.error = 'Halaman ini sudah kedaluwarsa. Salin pertanyaanmu, lalu muat ulang halaman.';
+                            } else {
+                                this.error = data.errors && data.errors.message ? data.errors.message[0] : 'Pertanyaanmu belum terkirim. Coba lagi ya.';
+                            }
+                        } catch (e) {
+                            this.error = 'Koneksi terputus. Coba kirim lagi ya.';
+                        }
+                        this.sending = false;
+                    },
+                }"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="help-modal-title"
+                class="{{ $modalPanel }} max-w-xl sm:h-[36rem]"
+            >
                 <div class="{{ $modalHead }}">
                     <div class="min-w-0">
                         <h2 id="help-modal-title" class="{{ $modalTitle }}">Bantuan</h2>
-                        <p class="mt-1 text-sm text-zinc-400">Panduan singkat supaya kamu cepat jalan.</p>
+                        <p class="mt-1 text-sm text-zinc-400">Panduan singkat, atau tanya langsung ke tim ideora.</p>
                     </div>
                     <button type="button" @click="helpModalOpen = false" class="{{ $closeBtn }}" aria-label="Tutup bantuan">
                         <x-dash.icon name="x" class="h-4 w-4" />
                     </button>
                 </div>
 
-                <div class="{{ $modalBody }} space-y-7">
-                    <section aria-labelledby="help-tokens-title">
-                        <div class="flex items-center gap-2.5">
-                            <span class="{{ $helpIcon }}"><x-dash.icon name="gem" class="h-4 w-4" /></span>
-                            <h3 id="help-tokens-title" class="{{ $sectionTitle }}">Cara kerja token</h3>
-                        </div>
-                        <p class="mt-3 text-sm leading-relaxed text-zinc-400">Setiap proses AI memakai token dari workspace yang sedang aktif:</p>
-                        <ul class="mt-2 space-y-1.5 text-sm text-zinc-400">
-                            <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Membuat proyek baru: <strong class="font-medium text-zinc-200">10 token</strong></span></li>
-                            <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Mengubah proyek dengan AI: <strong class="font-medium text-zinc-200">{{ $editCost }} token</strong></span></li>
-                            <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Mengunduh atau menyalin konteks: <strong class="font-medium text-emerald-300">gratis</strong></span></li>
-                        </ul>
-                    </section>
+                <div class="shrink-0 px-5 pt-4 sm:px-6">
+                    <div role="tablist" aria-label="Bagian bantuan" class="{{ $tabList }} grid-cols-2">
+                        <button type="button" role="tab" id="help-tab-guide" aria-controls="help-panel-guide" :aria-selected="activeHelpTab === 'guide'" @click="activeHelpTab = 'guide'" class="{{ $tabBtn }}" :class="activeHelpTab === 'guide' ? @js($tabOn) : @js($tabOff)">
+                            <x-dash.icon name="info" class="h-3.5 w-3.5 shrink-0" />
+                            <span class="truncate">Panduan</span>
+                        </button>
+                        <button type="button" role="tab" id="help-tab-ask" aria-controls="help-panel-ask" :aria-selected="activeHelpTab === 'ask'" @click="activeHelpTab = 'ask'" class="{{ $tabBtn }}" :class="activeHelpTab === 'ask' ? @js($tabOn) : @js($tabOff)">
+                            <x-dash.icon name="message" class="h-3.5 w-3.5 shrink-0" />
+                            <span class="truncate">Tanya tim</span>
+                        </button>
+                    </div>
+                </div>
 
-                    <section aria-labelledby="help-export-title">
-                        <div class="flex items-center gap-2.5">
-                            <span class="{{ $helpIcon }}"><x-dash.icon name="code" class="h-4 w-4" /></span>
-                            <h3 id="help-export-title" class="{{ $sectionTitle }}">Pakai di Cursor atau VS Code</h3>
-                        </div>
-                        <ol class="mt-3 space-y-2.5 text-sm leading-relaxed text-zinc-400">
-                            <li class="flex gap-3"><span class="{{ $stepNum }}">1</span><span>Buka proyekmu, lalu pilih tab <strong class="font-medium text-zinc-200">Ekspor ke AI</strong>. Kalau tab itu belum terlihat, misalnya di HP, ketuk <strong class="font-medium text-zinc-200">Hasil</strong> dulu, lalu geser deretan tab ke kiri.</span></li>
-                            <li class="flex gap-3"><span class="{{ $stepNum }}">2</span><span>Klik <strong class="font-medium text-zinc-200">Unduh file konteks</strong>. Kamu akan mendapat satu file Markdown (<code class="font-mono text-xs text-zinc-300">.md</code>).</span></li>
-                            <li class="flex gap-3"><span class="{{ $stepNum }}">3</span><span>Simpan file itu di folder utama proyek kodinganmu.</span></li>
-                            <li class="flex gap-3">
-                                <span class="{{ $stepNum }}">4</span>
-                                <span class="min-w-0">
-                                    Sebut file itu di prompt AI agent, misalnya:
-                                    <code class="mt-2 block break-words rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-violet-200">Buat model dan seeder sesuai skema di nama-proyek-ai-context.md</code>
-                                </span>
-                            </li>
-                        </ol>
-                    </section>
+                <div class="{{ $modalBody }}">
+                    <div id="help-panel-guide" role="tabpanel" aria-labelledby="help-tab-guide" x-show="activeHelpTab === 'guide'" class="space-y-7">
+                        <section aria-labelledby="help-tokens-title">
+                            <div class="flex items-center gap-2.5">
+                                <span class="{{ $helpIcon }}"><x-dash.icon name="gem" class="h-4 w-4" /></span>
+                                <h3 id="help-tokens-title" class="{{ $sectionTitle }}">Cara kerja token</h3>
+                            </div>
+                            <p class="mt-3 text-sm leading-relaxed text-zinc-400">Token hanya terpakai saat AI bekerja:</p>
+                            <ul class="mt-2 space-y-1.5 text-sm text-zinc-400">
+                                <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Membuat proyek baru: <strong class="font-medium text-zinc-200">10 token</strong></span></li>
+                                <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Mengubah proyek lewat chat: <strong class="font-medium text-zinc-200">{{ $editCost }} token</strong></span></li>
+                                <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Membuat tampilan: <strong class="font-medium text-emerald-300">gratis</strong> untuk yang pertama di tiap proyek, lalu <strong class="font-medium text-zinc-200">{{ \App\Services\ProjectStudio::UI_COST }} token</strong></span></li>
+                                <li class="flex gap-2.5"><span class="mt-2 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden="true"></span><span>Mengunduh atau menyalin hasilnya: <strong class="font-medium text-emerald-300">gratis</strong></span></li>
+                            </ul>
+                        </section>
 
-                    <section aria-labelledby="help-faq-title">
-                        <div class="flex items-center gap-2.5">
-                            <span class="{{ $helpIcon }}"><x-dash.icon name="help" class="h-4 w-4" /></span>
-                            <h3 id="help-faq-title" class="{{ $sectionTitle }}">Pertanyaan umum</h3>
+                        <section aria-labelledby="help-export-title">
+                            <div class="flex items-center gap-2.5">
+                                <span class="{{ $helpIcon }}"><x-dash.icon name="code" class="h-4 w-4" /></span>
+                                <h3 id="help-export-title" class="{{ $sectionTitle }}">Pakai di Cursor atau VS Code</h3>
+                            </div>
+                            <ol class="mt-3 space-y-2.5 text-sm leading-relaxed text-zinc-400">
+                                <li class="flex gap-3"><span class="{{ $stepNum }}">1</span><span>Buka proyekmu, lalu pilih tab <strong class="font-medium text-zinc-200">Ekspor ke AI</strong>. Di HP, ketuk <strong class="font-medium text-zinc-200">Hasil</strong> dulu, lalu geser deretan tabnya.</span></li>
+                                <li class="flex gap-3"><span class="{{ $stepNum }}">2</span><span>Klik <strong class="font-medium text-zinc-200">Unduh file</strong>, lalu simpan di folder utama proyek kodinganmu.</span></li>
+                                <li class="flex gap-3">
+                                    <span class="{{ $stepNum }}">3</span>
+                                    <span class="min-w-0">
+                                        Sebut file itu di prompt AI-mu, misalnya:
+                                        <code class="mt-2 block break-words rounded-lg border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-violet-200">Baca file nama-proyek-ai-context.md, lalu kerjakan task pertama pada roadmap.</code>
+                                    </span>
+                                </li>
+                            </ol>
+                        </section>
+
+                        <section aria-labelledby="help-faq-title">
+                            <div class="flex items-center gap-2.5">
+                                <span class="{{ $helpIcon }}"><x-dash.icon name="help" class="h-4 w-4" /></span>
+                                <h3 id="help-faq-title" class="{{ $sectionTitle }}">Pertanyaan umum</h3>
+                            </div>
+                            <div class="mt-3 space-y-2">
+                                {{-- The padding sits on <summary> and the answer, so the whole row is the tap target --}}
+                                @foreach ($faqs as $faq)
+                                    <details class="group rounded-xl border border-white/10 bg-white/[0.02]">
+                                        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-medium text-white group-open:pb-2 [&::-webkit-details-marker]:hidden">
+                                            <span>{{ $faq['q'] }}</span>
+                                            <x-dash.icon name="chevron-down" class="h-4 w-4 shrink-0 text-zinc-500 transition-transform group-open:rotate-180" />
+                                        </summary>
+                                        <p class="px-4 pb-3 text-sm leading-relaxed text-zinc-400">{{ $faq['a'] }}</p>
+                                    </details>
+                                @endforeach
+                            </div>
+                        </section>
+                    </div>
+
+                    <div id="help-panel-ask" role="tabpanel" aria-labelledby="help-tab-ask" x-show="activeHelpTab === 'ask'" style="display: none;">
+                        <form id="help-ask-form" x-show="! sent" @submit.prevent="send()">
+                            <label for="help-message" class="{{ $label }}">Pertanyaanmu</label>
+                            <textarea
+                                id="help-message"
+                                x-model="message"
+                                required
+                                minlength="10"
+                                maxlength="2000"
+                                aria-describedby="help-message-hint help-message-error"
+                                placeholder="Ceritakan apa yang mau kamu lakukan dan apa yang terjadi."
+                                class="{{ $input }} h-40 resize-none leading-relaxed sm:h-56"
+                            ></textarea>
+                            <p id="help-message-error" role="alert" class="mt-1 text-xs text-red-400" x-show="error" x-text="error" style="display: none;"></p>
+                            <p id="help-message-hint" class="mt-1.5 text-xs text-zinc-400">Balasan dari tim akan muncul di Inbox kamu.</p>
+                        </form>
+
+                        <div role="status" x-show="sent" class="flex flex-col items-center gap-3 py-12 text-center" style="display: none;">
+                            <span class="flex h-11 w-11 items-center justify-center rounded-2xl border border-emerald-500/25 bg-emerald-500/10 text-emerald-300"><x-dash.icon name="check" class="h-5 w-5" stroke="2.2" /></span>
+                            <div>
+                                <p class="text-sm font-medium text-white">Pertanyaanmu sudah terkirim</p>
+                                <p class="mt-1 text-xs text-zinc-400">Balasan dari tim akan muncul di Inbox kamu.</p>
+                            </div>
+                            <x-dash.button size="sm" x-on:click="sent = false">Tulis pertanyaan lain</x-dash.button>
                         </div>
-                        <div class="mt-3 space-y-2">
-                            {{-- The padding sits on <summary> and the answer, so the whole row is the tap target --}}
-                            @foreach ($faqs as $faq)
-                                <details class="group rounded-xl border border-white/10 bg-white/[0.02]">
-                                    <summary class="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-medium text-white group-open:pb-2 [&::-webkit-details-marker]:hidden">
-                                        <span>{{ $faq['q'] }}</span>
-                                        <x-dash.icon name="chevron-down" class="h-4 w-4 shrink-0 text-zinc-500 transition-transform group-open:rotate-180" />
-                                    </summary>
-                                    <p class="px-4 pb-3 text-sm leading-relaxed text-zinc-400">{{ $faq['a'] }}</p>
-                                </details>
-                            @endforeach
-                        </div>
-                    </section>
+                    </div>
                 </div>
 
                 <div class="{{ $modalFoot }}">
                     <x-dash.button variant="secondary" x-on:click="helpModalOpen = false">Tutup</x-dash.button>
+                    <x-dash.button type="submit" form="help-ask-form" variant="primary" icon="send" x-show="activeHelpTab === 'ask' && ! sent" x-bind:disabled="sending" style="display: none;">
+                        <span x-text="sending ? 'Mengirim…' : 'Kirim'">Kirim</span>
+                    </x-dash.button>
                 </div>
             </div>
         </div>

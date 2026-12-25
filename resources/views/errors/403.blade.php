@@ -13,6 +13,7 @@
 
         <!-- Styles / Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('partials.theme')
     </head>
     <body class="bg-zinc-950 text-white min-h-screen font-sans antialiased flex items-center justify-center relative p-6">
         

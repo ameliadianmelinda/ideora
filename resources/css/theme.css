@@ -1,0 +1,310 @@
+/* Light mode. The views are written for the dark theme (the default); <html data-theme="light"> flips the
+   palette variables that Tailwind's utilities read, so no view needs a second set of classes.
+   Look: flat #f2f2f2 page, white cards with soft shadows, near-black headings, still violet washes, and a
+   near-black rounded block to close the landing page. ideora's violet buttons, logo and stars stay.
+   Unlayered on purpose (except the two @layer blocks), so these rules beat utilities.
+   Set by resources/views/partials/theme.blade.php. */
+
+html[data-theme='light'] {
+    color-scheme: light;
+    background-color: #f2f2f2;
+    --page: #f2f2f2;
+    --ink-block: #0d0c14;
+    --wash:
+        radial-gradient(120% 120% at 12% 8%, #fff 0%, rgb(255 255 255 / 0) 55%),
+        radial-gradient(90% 90% at 92% 16%, #e7dcff 0%, rgb(231 220 255 / 0) 62%),
+        radial-gradient(85% 100% at 80% 100%, #ffe3ee 0%, rgb(255 227 238 / 0) 62%),
+        #f6f3ff;
+    --color-white: #101013;
+    --color-zinc-50: oklch(14.1% 0.005 285.823);
+    --color-zinc-100: oklch(21% 0.006 285.885);
+    --color-zinc-200: oklch(27.4% 0.006 286.033);
+    --color-zinc-300: oklch(37% 0.013 285.805);
+    --color-zinc-400: oklch(44.2% 0.017 285.786);
+    --color-zinc-500: oklch(55.2% 0.016 285.938);
+    --color-zinc-600: oklch(70.5% 0.015 286.067);
+    --color-zinc-700: oklch(87.1% 0.006 286.286);
+    --color-zinc-800: oklch(92% 0.004 286.32);
+    --color-zinc-900: oklch(96.7% 0.001 286.375);
+    --color-zinc-950: oklch(98.5% 0 0);
+    --color-violet-100: oklch(38% 0.189 293.745);
+    --color-violet-200: oklch(43.2% 0.232 292.759);
+    --color-violet-300: oklch(49.1% 0.27 292.581);
+    --color-violet-400: oklch(54.1% 0.281 293.009);
+    --color-indigo-100: oklch(35.9% 0.144 278.697);
+    --color-indigo-200: oklch(39.8% 0.195 277.366);
+    --color-indigo-300: oklch(45.7% 0.24 277.023);
+    --color-indigo-400: oklch(51.1% 0.262 276.966);
+    --color-sky-100: oklch(39.1% 0.09 240.876);
+    --color-sky-200: oklch(44.3% 0.11 240.79);
+    --color-sky-300: oklch(50% 0.134 242.749);
+    --color-sky-400: oklch(58.8% 0.158 241.966);
+    --color-emerald-100: oklch(37.8% 0.077 168.94);
+    --color-emerald-200: oklch(43.2% 0.095 166.913);
+    --color-emerald-300: oklch(50.8% 0.118 165.612);
+    --color-emerald-400: oklch(59.6% 0.145 163.225);
+    --color-amber-100: oklch(41.4% 0.112 45.904);
+    --color-amber-200: oklch(47.3% 0.137 46.201);
+    --color-amber-300: oklch(55.5% 0.163 48.998);
+    --color-amber-400: oklch(66.6% 0.179 58.318);
+    --color-red-100: oklch(39.6% 0.141 25.723);
+    --color-red-200: oklch(44.4% 0.177 26.899);
+    --color-red-300: oklch(50.5% 0.213 27.518);
+    --color-red-400: oklch(57.7% 0.245 27.325);
+}
+
+/* Keep the dark-mode palette here (text on accent buttons stays white, dark blocks and mockups stay as designed) */
+html[data-theme='light'] :is(.theme-fixed, .bg-violet-600, .bg-violet-500, .bg-violet-700, .from-violet-600, .bg-\[\#8247e5\], .bg-white, .via-sky-100, .bg-\[\#0b0a14\], .bg-\[\#141416\], .bg-\[\#1a1a1f\], .bg-\[\#09090b\], section[data-spy-end], footer.bg-black) {
+    --color-white: #fff;
+    --color-zinc-50: oklch(98.5% 0 0);
+    --color-zinc-100: oklch(96.7% 0.001 286.375);
+    --color-zinc-200: oklch(92% 0.004 286.32);
+    --color-zinc-300: oklch(87.1% 0.006 286.286);
+    --color-zinc-400: oklch(70.5% 0.015 286.067);
+    --color-zinc-500: oklch(55.2% 0.016 285.938);
+    --color-zinc-600: oklch(44.2% 0.017 285.786);
+    --color-zinc-700: oklch(37% 0.013 285.805);
+    --color-zinc-800: oklch(27.4% 0.006 286.033);
+    --color-zinc-900: oklch(21% 0.006 285.885);
+    --color-zinc-950: oklch(14.1% 0.005 285.823);
+    --color-violet-100: oklch(94.3% 0.029 294.588);
+    --color-violet-200: oklch(89.4% 0.057 293.283);
+    --color-violet-300: oklch(81.1% 0.111 293.571);
+    --color-violet-400: oklch(70.2% 0.183 293.541);
+    --color-indigo-100: oklch(93% 0.034 272.788);
+    --color-indigo-200: oklch(87% 0.065 274.039);
+    --color-indigo-300: oklch(78.5% 0.115 274.713);
+    --color-indigo-400: oklch(67.3% 0.182 276.935);
+    --color-sky-100: oklch(95.1% 0.026 236.824);
+    --color-sky-200: oklch(90.1% 0.058 230.902);
+    --color-sky-300: oklch(82.8% 0.111 230.318);
+    --color-sky-400: oklch(74.6% 0.16 232.661);
+    --color-emerald-100: oklch(95% 0.052 163.051);
+    --color-emerald-200: oklch(90.5% 0.093 164.15);
+    --color-emerald-300: oklch(84.5% 0.143 164.978);
+    --color-emerald-400: oklch(76.5% 0.177 163.223);
+    --color-amber-100: oklch(96.2% 0.059 95.617);
+    --color-amber-200: oklch(92.4% 0.12 95.746);
+    --color-amber-300: oklch(87.9% 0.169 91.605);
+    --color-amber-400: oklch(82.8% 0.189 84.429);
+    --color-red-100: oklch(93.6% 0.032 17.717);
+    --color-red-200: oklch(88.5% 0.062 18.334);
+    --color-red-300: oklch(80.8% 0.114 19.571);
+    --color-red-400: oklch(70.4% 0.191 22.216);
+}
+
+/* ---- Surfaces ----
+   Faint white tints turn grey on a light page: cards and fields are white, small tiles and wells nearly white.
+   In the utilities layer, so hover: and focus: backgrounds still win.
+   Dark blocks and violet buttons are left alone (their tints sit on a dark or violet background). */
+@layer utilities {
+    :where(html[data-theme='light']) :is(.bg-white\/\[0\.02\], .bg-white\/\[0\.03\]):not(:where(.theme-fixed, .bg-violet-600, .bg-violet-500, .bg-violet-700, .from-violet-600, .bg-\[\#8247e5\], .bg-\[\#0b0a14\], .bg-\[\#141416\], .bg-\[\#1a1a1f\], .bg-white, section[data-spy-end], footer.bg-black) *) {
+        background-color: #fff;
+    }
+
+    :where(html[data-theme='light']) :is(.bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .bg-white\/5):not(:where(.theme-fixed, .bg-violet-600, .bg-violet-500, .bg-violet-700, .from-violet-600, .bg-\[\#8247e5\], .bg-\[\#0b0a14\], .bg-\[\#141416\], .bg-\[\#1a1a1f\], .bg-white, section[data-spy-end], footer.bg-black) *) {
+        background-color: #f4f3f7;
+    }
+
+    :where(html[data-theme='light']) :is(.bg-black\/20, .bg-black\/25, .bg-black\/30, .bg-black\/40):not(:where(.theme-fixed, .bg-violet-600, .bg-violet-500, .bg-violet-700, .from-violet-600, .bg-\[\#8247e5\], .bg-\[\#0b0a14\], .bg-\[\#141416\], .bg-\[\#1a1a1f\], .bg-white, section[data-spy-end], footer.bg-black) *) {
+        background-color: #f9f9f9;
+    }
+}
+
+/* Soft card shadow (components layer, so shadow-* utilities still win) */
+@layer components {
+    :where(html[data-theme='light']) :is(.lp-card, .bg-\[\#100f1b\]) {
+        box-shadow: 0 1px 2px rgb(16 16 24 / 0.04), 0 14px 34px -22px rgb(16 16 24 / 0.16);
+    }
+}
+
+/* ---- Page and panel backgrounds ---- */
+html[data-theme='light'] body { background-color: var(--page); color: var(--color-white); }
+html[data-theme='light'] :is(.bg-\[\#050508\], .bg-zinc-950) { background-color: var(--page); }
+
+html[data-theme='light'] :is(#dashboard-sidebar, aside[aria-label='Navigasi admin'], .bg-zinc-950\/95) { background-color: #fff; }
+html[data-theme='light'] :is(.bg-\[\#100f1b\], .bg-\[\#0b0a12\], .lp-card-inner) { background-color: #fff; }
+html[data-theme='light'] :is(.bg-\[\#100f1b\]\/95, .bg-\[\#0c0915\]\/85, .bg-\[\#0c0915\]\/95) { background-color: rgb(255 255 255 / 0.94); }
+html[data-theme='light'] :is(.bg-black\/60, .bg-black\/70, .bg-black\/75) { background-color: rgb(16 16 24 / 0.4); }
+html[data-theme='light'] :is(.shadow-black\/50, .shadow-black\/60) { --tw-shadow-color: rgb(16 16 24 / 0.1); }
+html[data-theme='light'] .shadow-2xl { --tw-shadow-color: rgb(16 16 24 / 0.1); }
+html[data-theme='light'] .text-\[\#c4b5fd\] { color: var(--color-violet-300); }
+
+/* The logo's wordmark is white: invert it, then turn the hue back so the purple stays purple
+   (brightness and saturate keep that purple strong; not in the footer, which stays dark) */
+html[data-theme='light'] img[src$='ideora.png'] { filter: invert(1) hue-rotate(180deg) brightness(0.8) saturate(1.6); }
+html[data-theme='light'] footer img[src$='ideora.png'] { filter: none; }
+
+/* No coloured light drifting behind headings */
+html[data-theme='light'] .lp-aurora { display: none; }
+
+/* ---- Shared dashboard classes (app.css) ---- */
+html[data-theme='light'] .lp-card {
+    background:
+        radial-gradient(360px circle at var(--lp-x, 50%) var(--lp-y, -45%), rgb(139 92 246 / 0.55), transparent 60%),
+        rgb(16 16 24 / 0.07);
+}
+html[data-theme='light'] .lp-card-active {
+    background:
+        radial-gradient(360px circle at var(--lp-x, 50%) var(--lp-y, -45%), rgb(124 58 237 / 0.85), transparent 60%),
+        rgb(139 92 246 / 0.5);
+}
+html[data-theme='light'] .custom-scrollbar::-webkit-scrollbar-track { background: rgb(16 16 24 / 0.04); }
+html[data-theme='light'] .custom-scrollbar::-webkit-scrollbar-thumb { background: rgb(16 16 24 / 0.18); }
+html[data-theme='light'] .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgb(139 92 246 / 0.6); }
+
+html[data-theme='light'] .lp-prose { color: var(--color-zinc-300); }
+html[data-theme='light'] .lp-prose :is(h1, h2, h3, h4, strong) { color: var(--color-white); }
+html[data-theme='light'] .lp-prose :is(h2, hr, pre, table, th, td) { border-color: rgb(16 16 24 / 0.1); }
+html[data-theme='light'] .lp-prose a { color: var(--color-violet-300); }
+html[data-theme='light'] .lp-prose code { background: rgb(16 16 24 / 0.05); color: var(--color-zinc-200); }
+html[data-theme='light'] .lp-prose pre { background: #f9f9f9; }
+html[data-theme='light'] .lp-prose pre code { background: none; }
+html[data-theme='light'] .lp-prose th { background: #f9f9f9; color: var(--color-zinc-400); }
+html[data-theme='light'] .lp-prose blockquote { color: var(--color-zinc-400); }
+html[data-theme='light'] .lp-prose li::marker { color: var(--color-violet-400); }
+
+/* ---- Project studio ---- */
+/* Count on an inactive tab keeps a visible pill on the grey page */
+html[data-theme='light'] [role='tab'] > .bg-white\/\[0\.06\] { background-color: rgb(16 16 24 / 0.07); }
+
+/* Picked colour: white tick, black ring with a white gap (the dark theme's ring would be a black blob) */
+html[data-theme='light'] [aria-label='Warna utama'] > button[style] {
+    --color-white: #fff;
+    --tw-ring-color: #101013;
+    --tw-ring-offset-color: #fff;
+}
+
+/* The sketch in the empty "Tampilan" tab: a white browser window next to a dark phone */
+html[data-theme='light'] #panel-ui .bg-\[\#1a1830\] { background-color: #fff; border-color: rgb(16 16 24 / 0.1); }
+html[data-theme='light'] #panel-ui .bg-zinc-950 { background-color: #141416; }
+
+/* Softer shadows under the phone and browser mockups */
+html[data-theme='light'] [data-frame] .bg-\[\#141416\] { box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.12), 0 24px 50px -28px rgb(16 16 24 / 0.38); }
+html[data-theme='light'] [data-frame] > div > .overflow-hidden.rounded-xl { box-shadow: 0 24px 50px -28px rgb(16 16 24 / 0.3); }
+
+/* Cost estimate: a white card (its violet tint stays on top) */
+html[data-theme='light'] #panel-costs > .bg-linear-to-br {
+    background-color: #fff;
+    box-shadow: 0 1px 2px rgb(16 16 24 / 0.04), 0 14px 34px -22px rgb(16 16 24 / 0.16);
+}
+
+/* The code viewer stays dark, so its scrollbar stays light */
+html[data-theme='light'] .bg-\[\#0b0a14\] .custom-scrollbar::-webkit-scrollbar-track { background: rgb(255 255 255 / 0.03); }
+html[data-theme='light'] .bg-\[\#0b0a14\] .custom-scrollbar::-webkit-scrollbar-thumb { background: rgb(255 255 255 / 0.14); }
+html[data-theme='light'] .bg-\[\#0b0a14\] .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgb(139 92 246 / 0.6); }
+
+/* Firefox has no ::-webkit-scrollbar */
+@supports not selector(::-webkit-scrollbar) {
+    html[data-theme='light'] .custom-scrollbar { scrollbar-color: rgb(16 16 24 / 0.2) transparent; }
+    html[data-theme='light'] .bg-\[\#0b0a14\] .custom-scrollbar { scrollbar-color: rgb(255 255 255 / 0.16) transparent; }
+}
+
+/* ---- Error pages: a white card ---- */
+html[data-theme='light'] .bg-zinc-900\/30 { background-color: #fff; border-color: rgb(16 16 24 / 0.06); }
+
+/* ---- Sign-in pages: plain page, white card, washed form panel ---- */
+html[data-theme='light'] :is(.auth-streaks, .auth-page .blur-\[140px\]) { display: none; }
+html[data-theme='light'] .auth-panel { background: var(--wash); border-color: rgb(124 58 237 / 0.12); }
+html[data-theme='light'] .auth-accent { background-image: linear-gradient(90deg, #4c1d95, #7c3aed 55%, #8b5cf6); }
+html[data-theme='light'] .auth-page input:-webkit-autofill { -webkit-text-fill-color: #101013; caret-color: #101013; }
+html[data-theme='light'] .auth-google { border-color: rgb(16 16 24 / 0.12); background-color: #fff; }
+html[data-theme='light'] .auth-google:hover { border-color: rgb(124 58 237 / 0.28); background-color: #f7f5fd; }
+html[data-theme='light'] .auth-panel input:focus { background-color: #fff; }
+
+/* Like in dark mode, the card itself only shows from tablet width up (phones sit on the page) */
+@media (width >= 40rem) {
+    html[data-theme='light'] .sm\:bg-\[\#0b0a12\] { background-color: #fff; }
+    html[data-theme='light'] .sm\:shadow-black\/60 { --tw-shadow-color: rgb(16 16 24 / 0.1); }
+}
+
+/* ---- Landing page ---- */
+
+/* No moving colour: beams, pulsing glows, spotlight, cursor glow and the light around the video are dark-mode only */
+html[data-theme='light'] :is(.hero-beams, .animate-nebula-pulse, .animate-hero-aurora, .animate-spotlight-in, #cursor-spotlight, .border-beam) { display: none; }
+
+/* The grid stays as ideora's signature, very faint */
+html[data-theme='light'] .luro-grid {
+    background-image:
+        linear-gradient(to right, rgb(16 16 24 / 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgb(16 16 24 / 0.045) 1px, transparent 1px);
+}
+
+/* A still violet mist behind the demo video only, so the headline stays on a clean page */
+html[data-theme='light'] #studio > .blur-\[120px\] {
+    top: 0;
+    width: min(128%, 100vw - 2rem); /* never wider than a phone screen */
+    height: 62%;
+    translate: -50% -20%;
+    background:
+        radial-gradient(48% 40% at 18% 52%, rgb(110 61 235 / 0.42), transparent 72%),
+        radial-gradient(46% 40% at 52% 50%, rgb(163 127 255 / 0.36), transparent 72%),
+        radial-gradient(48% 40% at 84% 52%, rgb(217 110 214 / 0.26), transparent 72%);
+    filter: blur(44px);
+}
+/* White frame around the demo video */
+html[data-theme='light'] [data-scroll-card-inner] {
+    border-color: rgb(255 255 255 / 0.85);
+    background-color: rgb(255 255 255 / 0.72);
+    box-shadow: 0 40px 80px -36px rgb(91 33 182 / 0.4), 0 12px 30px -20px rgb(16 16 24 / 0.3) !important;
+}
+
+/* Heading in solid ink (the fading gradient let the background show through the letters) */
+html[data-theme='light'] h1.bg-clip-text { background-image: none; color: #101013; }
+
+/* Header: white pill with a soft shadow, "Masuk" solid purple like the other main buttons */
+html[data-theme='light'] header > div.rounded-2xl { border-color: rgb(16 16 24 / 0.05); background-color: #fff; }
+html[data-theme='light'] header a[href$='/login'] { border-color: transparent; background-color: #8247e5; color: #fff; }
+html[data-theme='light'] header a[href$='/login']:hover { background-color: #7236d9; }
+
+/* Menu links turn purple on hover; the pill that marks the section being read is purple too */
+html[data-theme='light'] header nav a:hover,
+html[data-theme='light'] header nav a[data-active] { color: #6d28d9; }
+html[data-theme='light'] header nav a:hover { background-color: rgb(124 58 237 / 0.1); }
+html[data-theme='light'] header [data-nav-indicator] { background-color: rgb(124 58 237 / 0.12); --tw-ring-color: rgb(124 58 237 / 0.28); }
+html[data-theme='light'] #mobile-menu a[data-active] { background-color: rgb(124 58 237 / 0.12); }
+
+html[data-theme='light'] #konten a[href='#studio'] { border-color: rgb(16 16 24 / 0.08); background-color: #fff; }
+html[data-theme='light'] .from-white\/20 { background-image: none; background-color: #f1ecfe; }
+html[data-theme='light'] .badge-shine { background-image: linear-gradient(110deg, #5b21b6 45%, #7c3aed 55%, #5b21b6 65%); }
+
+/* Partner logos are light-on-dark artwork: invert them into dark grey.
+   A "<name>-color.png" file next to a logo shows its real colours while hovered. */
+html[data-theme='light'] .partner-track img:not(.partner-colour) { filter: invert(1) brightness(0.6); }
+html[data-theme='light'] .partner-logo:hover .partner-colour { opacity: 1; }
+html[data-theme='light'] .partner-logo:hover .partner-colour + img { opacity: 0; }
+
+/* "Cara pakai" demo boxes and the popular price pack: lavender-pink wash */
+html[data-theme='light'] #cara-pakai [data-how-step] > div:first-child {
+    border-color: rgb(124 58 237 / 0.12);
+    background: var(--wash);
+}
+html[data-theme='light'] #harga [data-tilt] { box-shadow: 0 1px 2px rgb(16 16 24 / 0.04), 0 18px 40px -26px rgb(16 16 24 / 0.2); }
+html[data-theme='light'] #harga [data-tilt].bg-\[\#8247e5\]\/\[0\.08\] {
+    background: var(--wash);
+    box-shadow: 0 30px 60px -28px rgb(110 61 235 / 0.45);
+}
+
+/* Call to action + footer: one near-black rounded block with a violet glow, stars included */
+html[data-theme='light'] section[data-spy-end] {
+    margin-inline: 0.75rem;
+    border-radius: 1.75rem 1.75rem 0 0;
+    background:
+        radial-gradient(52% 75% at 50% 0%, rgb(110 61 235 / 0.36), transparent 70%),
+        var(--ink-block);
+}
+html[data-theme='light'] footer.bg-black {
+    margin: 0 0.75rem 0.75rem;
+    border-radius: 0 0 1.75rem 1.75rem;
+    background-color: var(--ink-block);
+}
+
+/* ---- Toggle button icon (x-theme-toggle) ---- */
+.theme-icon-moon,
+html[data-theme='light'] .theme-icon-sun {
+    display: none;
+}
+
+html[data-theme='light'] .theme-icon-moon {
+    display: block;
+}

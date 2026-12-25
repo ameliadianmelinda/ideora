@@ -6,12 +6,13 @@ use App\Models\DbColumn;
 use App\Models\DbSchema;
 use App\Models\Project;
 use App\Models\ProjectCost;
-use App\Models\Roadmap;
 use App\Models\TechStack;
 use App\Models\Workspace;
 use App\Services\AIService;
+use App\Services\ProjectSpecPrompt;
 use App\Services\ProjectStudio;
 use App\Services\UiDesignSystem;
+use App\Services\WorkPlan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -173,112 +174,8 @@ class ProjectDetail extends Component
     {
         @set_time_limit(180);
 
-        $this->project->loadMissing(['techStacks', 'roadmaps', 'dbSchemas.columns', 'costs']);
-
-        // 1. Gather current state of the project
-        $currentState = "PROYEK SEBELUMNYA:\n";
-        $currentState .= "- Judul: " . $this->project->title . "\n";
-        $currentState .= "- Deskripsi: " . $this->project->description . "\n";
-        $currentState .= "- PRD: \n" . $this->project->prd_markdown . "\n\n";
-
-        $currentState .= "TECH STACK SEBELUMNYA:\n";
-        foreach ($this->project->techStacks as $tech) {
-            $currentState .= "- Layer: {$tech->layer}, Nama: {$tech->name}, Deskripsi: {$tech->description}\n";
-        }
-
-        $currentState .= "\nROADMAP SEBELUMNYA:\n";
-        foreach ($this->project->roadmaps as $step) {
-            $currentState .= "- Waktu: {$step->time}, Judul: {$step->title}, Deskripsi: {$step->description}\n";
-        }
-
-        $currentState .= "\nDATABASE SCHEMA SEBELUMNYA:\n";
-        foreach ($this->project->dbSchemas as $schema) {
-            $currentState .= "- Tabel: {$schema->table_name} ({$schema->table_desc})\n";
-            foreach ($schema->columns as $col) {
-                $currentState .= "  * Kolom: {$col->name}, Tipe: {$col->type}, Nullable: {$col->nullable}, Deskripsi: {$col->desc}\n";
-            }
-        }
-
-        // 2. Detect vague or unclear change request
-        $requestTrimmed = trim($requestText);
-        $inputGuard = "";
-        if (mb_strlen($requestTrimmed) < 10) {
-            $inputGuard = "PERINGATAN INPUT: Permintaan perubahan pengguna sangat singkat (\"{$requestTrimmed}\"). Interpretasikan secara cerdas berdasarkan konteks proyek yang ada — jika permintaan ambigu, lakukan perbaikan/optimasi umum pada arsitektur, database schema, dan roadmap proyek yang sudah ada. Jangan pernah menghasilkan output kosong.\n\n";
-        }
-
-        // 3. Build prompt — Professional IT Project Manager (Update Mode)
-        $prompt = "PERAN: Kamu adalah seorang IT Project Manager profesional berpengalaman 10+ tahun yang sedang melakukan iterasi perubahan pada proyek software existing. Kamu memiliki keahlian mendalam dalam arsitektur sistem, perencanaan teknis, estimasi biaya infrastruktur, dan perancangan database relasional.
-
-INSTRUKSI INTI:
-- Hasilkan versi TERBARU dari seluruh spesifikasi proyek berdasarkan permintaan perubahan pengguna.
-- Bahasa output WAJIB Bahasa Indonesia, namun istilah teknis tetap dalam bahasa Inggris.
-- JANGAN bertele-tele. Langsung ke inti. Target output maksimal 2500 token.
-- Output HARUS berupa raw JSON valid tanpa pembungkus markdown.
-- Pertahankan elemen yang tidak diminta untuk diubah, namun sesuaikan jika ada dampak domino dari perubahan yang diminta.
-
-{$inputGuard}PERMINTAAN PERUBAHAN DARI PENGGUNA:
-\"{$requestTrimmed}\"
-
-{$currentState}
-
-ATURAN KUALITAS PEMBARUAN:
-1. PRD (`prd_markdown`) harus diperbarui untuk mencerminkan perubahan yang diminta — tambahkan, ubah, atau hapus fitur/modul sesuai instruksi. Pertahankan format PRD profesional: ringkasan eksekutif, tabel masalah vs solusi, definisi peran, daftar fitur per modul, alur bisnis, integrasi AI jika relevan, dan non-functional requirements.
-2. Database schema (`db_schemas`) WAJIB 100% konsisten dengan PRD yang sudah diperbarui. Jika ada fitur baru, tambahkan tabel/kolom yang relevan. Jika ada fitur yang dihapus, hapus tabel terkait. Sertakan id (PK), foreign keys, timestamps, dan soft-delete jika sesuai.
-3. Roadmap (`roadmaps`) harus diperbarui menjadi checklist pemrograman konkret bertahap — BUKAN fase generik. Setiap langkah harus menyebutkan file, migration, controller/model, atau command yang spesifik. Gunakan estimasi waktu 'Hari X-Y'.
-4. Tech stack (`tech_stacks`) harus disesuaikan jika perubahan memerlukan teknologi baru atau penggantian teknologi. Minimal 4 layer.
-5. Biaya (`costs`) harus realistis untuk pasar Indonesia. `first_deployment_cost` = total one_time + 1 bulan recurring.
-6. `change_summary` berisi 1-3 kalimat santai dan mudah dipahami (Bahasa Indonesia, sapa pengguna dengan \"kamu\") tentang apa saja yang kamu ubah.
-
-STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
-{
-  \"change_summary\": \"Sudah aku tambahkan fitur ... Tabel ... juga ikut diperbarui.\",
-  \"title\": \"Nama proyek yang diperbarui\",
-  \"description\": \"Deskripsi singkat 1-2 kalimat yang diperbarui (Bahasa Indonesia).\",
-  \"prd_markdown\": \"# PRD — [Judul Proyek]\\n\\n## 1. Ringkasan Eksekutif\\n...\\n\\n## 2. Masalah & Solusi\\n| # | Masalah | Solusi |\\n|---|---------|-------|\\n| 1 | ... | ... |\\n\\n## 3. Target Pengguna & Peran\\n...\\n\\n## 4. Fitur Utama per Modul\\n...\\n\\n## 5. Alur Bisnis Utama\\n...\\n\\n## 6. Integrasi AI (Jika Ada)\\n...\\n\\n## 7. Non-Functional Requirements\\n...\",
-  \"first_deployment_cost\": 0,
-  \"tech_stacks\": [
-    {
-      \"layer\": \"Frontend\",
-      \"name\": \"React.js\",
-      \"icon\": \"🌐\",
-      \"description\": \"Penjelasan singkat (Bahasa Indonesia).\"
-    }
-  ],
-  \"roadmaps\": [
-    {
-      \"title\": \"Judul langkah konkret\",
-      \"time\": \"Hari 1-2\",
-      \"icon\": \"⚙️\",
-      \"description\": \"Instruksi spesifik dan teknis (Bahasa Indonesia).\"
-    }
-  ],
-  \"db_schemas\": [
-    {
-      \"table_name\": \"users\",
-      \"table_desc\": \"Penjelasan singkat (Bahasa Indonesia)\",
-      \"columns\": [
-        {
-          \"name\": \"id\",
-          \"type\": \"BigInt (PK, Auto Increment)\",
-          \"nullable\": \"No\",
-          \"desc\": \"Penjelasan singkat (Bahasa Indonesia)\"
-        }
-      ]
-    }
-  ],
-  \"costs\": [
-    {
-      \"type\": \"one_time\",
-      \"name\": \"Domain .com\",
-      \"price\": 150000
-    },
-    {
-      \"type\": \"recurring\",
-      \"name\": \"VPS Hosting / bulan\",
-      \"price\": 50000
-    }
-  ]
-}";
+        // Current state (PRD, tech stack, work plan as JSON, database) + standards and size limits
+        $prompt = ProjectSpecPrompt::forChange($this->project, $requestText);
 
         try {
             $aiResult = AIService::call($prompt);
@@ -287,17 +184,26 @@ STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
             }
             $data = $aiResult['data'];
 
-            DB::transaction(function () use ($data) {
+            // New change ideas from the AI. Without them the old ones stay, minus the one just sent.
+            $suggestions = ProjectStudio::cleanSuggestions($data['next_suggestions'] ?? null)
+                ?: array_values(array_filter(
+                    ProjectStudio::cleanSuggestions($this->project->chat_suggestions),
+                    fn ($idea) => mb_strtolower($idea) !== mb_strtolower(rtrim(trim($requestText), '.!; ')),
+                ));
+
+            DB::transaction(function () use ($data, $suggestions) {
                 $this->project->update([
                     'title' => $data['title'],
                     'description' => $data['description'] ?? $this->project->description,
                     'prd_markdown' => $data['prd_markdown'] ?? $this->project->prd_markdown,
                     'first_deployment_cost' => $data['first_deployment_cost'] ?? 0,
+                    'chat_suggestions' => $suggestions ?: null,
                 ]);
 
                 // Replace old relationships
                 $this->project->techStacks()->delete();
                 $this->project->roadmaps()->delete();
+                $this->project->milestones()->delete();
                 $this->project->dbSchemas()->delete();
                 $this->project->costs()->delete();
 
@@ -311,15 +217,7 @@ STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
                     ]);
                 }
 
-                foreach (($data['roadmaps'] ?? []) as $step) {
-                    Roadmap::create([
-                        'project_id' => $this->project->id,
-                        'title' => $step['title'] ?? '',
-                        'time' => $step['time'] ?? '',
-                        'icon' => $step['icon'] ?? '📋',
-                        'description' => $step['description'] ?? '',
-                    ]);
-                }
+                WorkPlan::save($this->project, $data);
 
                 foreach (($data['db_schemas'] ?? []) as $table) {
                     $schema = DbSchema::create([
@@ -350,7 +248,7 @@ STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
             });
 
             // Reload relationships to refresh the result panel
-            $this->project->load(['techStacks', 'roadmaps', 'dbSchemas.columns', 'costs']);
+            $this->project->load(['techStacks', 'milestones', 'roadmaps', 'dbSchemas.columns', 'costs']);
             $this->editTitleInput = $this->project->title;
             $this->editDescInput = (string) $this->project->description;
 
@@ -564,7 +462,7 @@ STRUKTUR JSON YANG HARUS DIKEMBALIKAN:
 
     public function render()
     {
-        $this->project->loadMissing(['techStacks', 'roadmaps', 'dbSchemas.columns', 'costs']);
+        $this->project->loadMissing(['techStacks', 'milestones', 'roadmaps', 'dbSchemas.columns', 'costs']);
 
         return view('livewire.project-detail', [
             'messages' => $this->project->messages()->get(),

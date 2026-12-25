@@ -4,6 +4,18 @@
     // $recommendedPlatform and $tokenBalance (balance of the project's workspace).
     $techStacks = $project->techStacks;
     $roadmaps = $project->roadmaps->values();
+    $milestones = $project->milestones->values();
+    // Work plan: tasks grouped per milestone, "Memblokir" links and totals (older projects: a numbered list)
+    $plan = \App\Services\WorkPlan::overview($milestones, $roadmaps);
+    $hoursLabel = fn ($hours) => \App\Services\WorkPlan::formatHours((float) $hours, 'id');
+    $taskHeading = $plan['milestone_count'] > 0 ? 'h4' : 'h3';
+    $planStats = array_values(array_filter([
+        $plan['milestone_count'] > 0 ? ['Milestone', $plan['milestone_count']] : null,
+        ['Task', $plan['task_count']],
+        $plan['total_hours'] > 0 ? ['Jam kerja', $hoursLabel($plan['total_hours'])] : null,
+        $plan['total_days'] > 0 ? ['Hari kerja', '±' . $plan['total_days']] : null,
+        ['Prioritas tinggi', $plan['high_count']],
+    ]));
     $dbSchemas = $project->dbSchemas;
     $oneTimeCosts = $project->costs->where('type', 'one_time');
     $recurringCosts = $project->costs->where('type', 'recurring');
@@ -15,9 +27,17 @@
     $prdHtml = $hasPrd
         ? \Illuminate\Support\Str::markdown($project->prd_markdown, ['html_input' => 'escape', 'allow_unsafe_links' => false])
         : '';
+    // Tables scroll sideways on phones; ID cells (FR-01, NFR-01, T-01, M1) never wrap. Only our own
+    // wrapper and class are added: raw HTML from the AI was already escaped above.
+    if ($prdHtml !== '') {
+        $prdHtml = str_replace(['<table>', '</table>'], ['<div class="lp-prose-table"><table>', '</table></div>'], $prdHtml);
+        $prdHtml = preg_replace('#<td((?:\s[^>]*)?)>(\s*(?:N?FR|T|US)-\d+\s*|\s*M\d+\s*)</td>#', '<td class="lp-prose-id"$1>$2</td>', $prdHtml) ?? $prdHtml;
+    }
 
     $contextFilename = $project->slug . '-ai-context.md';
     $shareUrl = url('/shared/project/' . $project->slug);
+    // First command for a coding agent, shown in the "Ekspor ke AI" tab with a copy button
+    $agentPrompt = 'Baca file ' . $contextFilename . ' terlebih dahulu, lalu kerjakan task pertama pada roadmap.';
 
     $tabs = [
         ['id' => 'prd', 'label' => 'PRD', 'count' => null],
@@ -49,7 +69,9 @@
         'failed' => ['label' => 'Gagal', 'variant' => 'red'],
     ];
 
-    $suggestions = ['Tambah fitur login dengan Google', 'Ganti database ke PostgreSQL', 'Tambah fitur pembayaran online'];
+    // Change ideas above the chat input: written by the AI for this project, or general ones for older projects
+    $suggestions = \App\Services\ProjectStudio::chatSuggestions($project);
+    $suggestionsLabel = $suggestions === \App\Services\ProjectStudio::GENERAL_SUGGESTIONS ? 'Ide perubahan' : 'Ide perubahan untuk proyek ini';
 
     $rupiah = fn ($value) => 'Rp ' . number_format((float) $value, 0, ',', '.');
 
@@ -67,7 +89,7 @@
     };
 
     // Markdown for the "Ekspor ke AI" tab, built from the real columns:
-    // tech_stacks(layer,name,icon,description), roadmaps(title,time,icon,description),
+    // tech_stacks(layer,name,icon,description), milestones + roadmaps (WorkPlan::markdown),
     // db_schemas(table_name,table_desc) + db_columns(name,type,nullable,desc), project_costs(type,name,price)
     $flat = fn ($value) => trim(preg_replace('/\s+/u', ' ', (string) $value) ?? '');
     $cell = fn ($value) => str_replace('|', '\|', $flat($value));
@@ -112,17 +134,8 @@
         $md[] = '';
     }
 
-    array_push($md, '## 4. Roadmap & Tasks', '');
-    if ($roadmaps->isEmpty()) {
-        array_push($md, '_No roadmap yet._', '');
-    }
-    foreach ($roadmaps as $index => $step) {
-        $md[] = '### Step ' . ($index + 1) . ': ' . $flat($step->title) . (filled($step->time) ? ' (' . $flat($step->time) . ')' : '');
-        if (filled($step->description)) {
-            $md[] = trim($step->description);
-        }
-        $md[] = '';
-    }
+    // Milestones and tasks (older projects: "### Step N"), see WorkPlan::markdown()
+    array_push($md, '## 4. Roadmap & Tasks', '', $roadmaps->isEmpty() ? '_No roadmap yet._' : \App\Services\WorkPlan::markdown($milestones, $roadmaps, 'en'), '');
 
     array_push($md, '## 5. Cost Estimate (IDR)', '', '- **First deployment cost**: ' . $rupiah($firstDeploymentCost), '', '### One-time');
     if ($oneTimeCosts->isEmpty()) {
@@ -144,10 +157,20 @@
     $inputClass = 'w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm text-white placeholder:text-zinc-600 focus:border-violet-500/60 focus:outline-none focus:ring-2 focus:ring-violet-500/20';
 @endphp
 
+{{-- Values that change between renders live in data-* attributes, never inside x-data: when the x-data text
+     changes, Livewire's morph makes Alpine start a fresh state while a running job (screen generation)
+     keeps updating the old one, so the page would show stale progress. --}}
 <div
+    data-tab="{{ $screens->isNotEmpty() ? 'ui' : 'prd' }}"
+    data-selected="{{ $screens->first()?->id }}"
+    data-platform="{{ $currentPlatform }}"
+    data-style="{{ $lastChoice['style'] }}"
+    data-color="{{ $lastChoice['color'] }}"
+    data-title="{{ $project->title }}"
+    data-desc="{{ $project->description }}"
     x-data="{
         pane: 'chat',
-        tab: @js($screens->isNotEmpty() ? 'ui' : 'prd'),
+        tab: 'prd',
         tabs: @js(array_column($tabs, 'id')),
 
         draft: '',
@@ -155,14 +178,14 @@
         sending: false,
         pendingText: '',
 
-        platformChoice: @js($currentPlatform),
+        platformChoice: 'web',
         uiStarting: false,
         uiRunning: false,
         uiTotal: 0,
         uiDone: 0,
         generatingId: null,
         mode: 'prototype',
-        selected: @js($screens->first()?->id),
+        selected: null,
         tick: 0,
         isFullscreen: false,
         deviceScale: 1,
@@ -174,8 +197,8 @@
         colorHex: @js(config('ui_generation.colors')),
         uiQueue: [],
 
-        projectTitle: @js($project->title),
-        projectDesc: @js($project->description),
+        projectTitle: '',
+        projectDesc: '',
         editInfoModalOpen: false,
         insufficientOpen: false,
         insufficientText: '',
@@ -184,12 +207,16 @@
         deleteModalOpen: false,
 
         contextFilename: @js($contextFilename),
-        shareUrl: @js($shareUrl),
         toastOpen: false,
         toastMessage: '',
         toastTimer: null,
 
         init() {
+            const initial = this.$root.dataset;
+            this.tab = initial.tab;
+            this.selected = initial.selected ? Number(initial.selected) : null;
+            this.projectTitle = initial.title;
+            this.projectDesc = initial.desc;
             this.scrollChat();
             if (this.$refs.chatList) {
                 new MutationObserver(() => this.scrollChat()).observe(this.$refs.chatList, { childList: true });
@@ -210,6 +237,17 @@
         openTab(id) {
             this.tab = id;
             this.pane = 'result';
+        },
+
+        // 'Ubah lewat chat' above the PRD: on phones the chat is a separate pane
+        focusComposer() {
+            this.pane = 'chat';
+            this.$nextTick(() => this.$refs.composer && this.$refs.composer.focus());
+        },
+
+        // Primary color shown in the style previews of the design picker
+        get accentStyle() {
+            return 'background-color:' + (this.colorChoice === 'auto' ? '#8b5cf6' : this.colorHex[this.colorChoice]);
         },
 
         scrollChat() {
@@ -272,9 +310,11 @@
         // Atur tampilan dialog: device, style and color are picked before anything is generated
         openDesign() {
             if (this.busy) return;
-            this.platformChoice = @js($currentPlatform);
-            this.styleChoice = @js($lastChoice['style']);
-            this.colorChoice = @js($lastChoice['color']);
+            // Read at click time: the attributes follow the latest render (last picks, current platform)
+            const last = this.$root.dataset;
+            this.platformChoice = last.platform;
+            this.styleChoice = last.style;
+            this.colorChoice = last.color;
             this.designOpen = true;
         },
 
@@ -338,6 +378,17 @@
 
         isQueued(id) {
             return this.uiQueue.includes(id);
+        },
+
+        // The screen being built, numbered like the screen pills (re-read whenever generatingId changes)
+        get uiCurrent() {
+            const frames = Array.from(this.$root.querySelectorAll('[data-frame]'));
+            const index = frames.findIndex((el) => Number(el.dataset.screenId) === this.generatingId);
+            const done = frames.filter((el) => el.dataset.screenStatus !== 'pending').length;
+            if (index < 0) {
+                return { number: Math.min(this.uiDone + 1, this.uiTotal), total: this.uiTotal, name: '', percent: 0 };
+            }
+            return { number: index + 1, total: frames.length, name: frames[index].dataset.screenName, percent: Math.round(done / frames.length * 100) };
         },
 
         resumeScreens() {
@@ -563,6 +614,8 @@
             {{ number_format($tokenBalance, 0, ',', '.') }}<span class="sr-only"> token</span>
         </a>
 
+        <x-theme-toggle class="max-sm:hidden sm:h-9 sm:w-9" />
+
         <div class="relative shrink-0" x-data="{ open: false }" x-on:click.outside="open = false" x-on:keydown.escape.window="open = false">
             <button type="button" x-on:click="open = ! open" :aria-expanded="open" aria-controls="project-more-actions" aria-label="Aksi lainnya" class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-zinc-300 transition hover:border-white/20 hover:bg-white/[0.06] hover:text-white sm:h-9 sm:w-9">
                 <x-dash.icon name="more" class="h-4 w-4" />
@@ -658,7 +711,7 @@
                                 <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:-0.15s]"></span>
                                 <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400"></span>
                             </span>
-                            <span role="status" x-text="sending ? 'Lagi memperbarui proyekmu… biasanya 30–90 detik.' : (uiStarting ? 'Lagi menyusun daftar layar…' : 'Lagi membuat layar ' + Math.min(uiDone + 1, uiTotal) + ' dari ' + uiTotal + '…')"></span>
+                            <span role="status" x-text="sending ? 'Lagi memperbarui proyekmu… biasanya 30–90 detik.' : (uiStarting ? 'Lagi menyusun daftar layar…' : 'Lagi membuat layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + '…')"></span>
                         </div>
                     </div>
                 </div>
@@ -666,10 +719,22 @@
 
             {{-- Composer --}}
             <div class="shrink-0 border-t border-white/[0.06] p-3 sm:p-4">
-                <div x-show="! draft && ! busy" class="-mx-1 mb-2.5 flex gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:flex-wrap lg:overflow-visible">
-                    @foreach ($suggestions as $suggestion)
-                        <button type="button" x-on:click="useSuggestion(@js($suggestion))" class="h-10 shrink-0 rounded-full border border-white/10 bg-white/[0.02] px-3 py-1.5 text-xs text-zinc-400 transition hover:border-violet-500/30 hover:bg-violet-500/10 hover:text-violet-200 sm:h-auto">{{ $suggestion }}</button>
-                    @endforeach
+                {{-- A click puts the idea in the input (not sent yet), so it can be edited first --}}
+                <div x-show="! draft && ! busy" class="mb-3">
+                    <p id="chat-suggestions-label" class="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium text-zinc-400">
+                        <x-dash.icon name="lightbulb" class="h-3.5 w-3.5 text-amber-300/80" />
+                        {{ $suggestionsLabel }}
+                    </p>
+                    <ul aria-labelledby="chat-suggestions-label" class="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.02]">
+                        @foreach ($suggestions as $suggestion)
+                            <li wire:key="suggestion-{{ $loop->index }}-{{ md5($suggestion) }}">
+                                <button type="button" x-on:click="useSuggestion(@js($suggestion))" class="group flex min-h-10 w-full items-center gap-3 px-3 py-2 text-left text-[13px] leading-snug text-zinc-200 transition hover:bg-violet-500/[0.08] hover:text-white focus-visible:bg-violet-500/[0.08] focus-visible:outline-none sm:min-h-9">
+                                    <span class="min-w-0 flex-1">{{ $suggestion }}</span>
+                                    <x-dash.icon name="arrow-right" class="h-3.5 w-3.5 shrink-0 text-zinc-500 transition group-hover:translate-x-0.5 group-hover:text-violet-300 group-focus-visible:text-violet-300" />
+                                </button>
+                            </li>
+                        @endforeach
+                    </ul>
                 </div>
 
                 <form x-on:submit.prevent="sendMessage()" class="rounded-2xl border border-white/10 bg-white/[0.03] transition focus-within:border-violet-500/50 focus-within:ring-2 focus-within:ring-violet-500/15">
@@ -745,8 +810,27 @@
                     <h2 class="sr-only">PRD</h2>
                     @if ($hasPrd)
                         <div x-ref="prdSource" class="hidden" aria-hidden="true">{{ $project->prd_markdown }}</div>
+                        {{-- What to do after reading the PRD: one question, two answers (change it, or take it to a coding agent) --}}
+                        <div class="@container mb-6 rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] p-4 sm:p-5">
+                            <div class="flex flex-col gap-4 @xl:flex-row @xl:items-center">
+                                <div class="flex min-w-0 flex-1 items-start gap-3">
+                                    <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300" aria-hidden="true">
+                                        <x-dash.icon name="file" class="h-4 w-4" />
+                                    </span>
+                                    <div class="min-w-0">
+                                        <h3 class="text-sm font-medium text-white">Sudah sesuai dengan idemu?</h3>
+                                        <p class="mt-0.5 text-xs leading-relaxed text-zinc-400">Baca PRD di bawah. Ada yang kurang? Ubah lewat chat. Sudah pas? Kirim ke coding agent.</p>
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 @xl:flex @xl:shrink-0">
+                                    <x-dash.button size="sm" icon="message" x-on:click="focusComposer()">Ubah lewat chat</x-dash.button>
+                                    <x-dash.button size="sm" variant="primary" icon-right="arrow-right" x-on:click="openTab('export')">Sudah, ekspor</x-dash.button>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="mb-4 flex flex-wrap items-center justify-between gap-3" x-data="{ copied: false }">
-                            <p class="text-xs leading-relaxed text-zinc-400">Dokumen kebutuhan produk. Mau ada yang diubah? Tulis saja di chat.</p>
+                            <p class="text-sm font-medium text-white">Dokumen PRD</p>
                             <div class="flex gap-2">
                                 <x-dash.button size="sm" icon="copy" x-on:click="copyText($refs.prdSource.textContent).then(() => { copied = true; setTimeout(() => copied = false, 2000); }, () => failed(null, 'Gagal menyalin otomatis. Coba unduh file-nya saja ya.'))">
                                     <span x-text="copied ? 'Tersalin' : 'Salin'">Salin</span>
@@ -774,25 +858,59 @@
                     </div>
 
                     @if ($screens->isEmpty())
-                        <div x-show="! uiStarting" class="mx-auto max-w-2xl rounded-2xl border border-white/10 bg-white/[0.02] p-6 text-center sm:p-8">
-                            <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-violet-500/20 bg-violet-500/10 text-violet-300">
-                                <x-dash.icon name="monitor" class="h-6 w-6" />
-                            </span>
-                            <h3 class="lp-heading-font mt-4 text-lg font-medium text-white">Buat tampilan aplikasimu</h3>
-                            <p class="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-zinc-400">AI membuat 3–5 layar utama dari PRD ini. Hasilnya bisa diklik seperti aplikasi sungguhan, dan kodenya bisa langsung kamu salin.</p>
+                        {{-- Empty state: what the user gets, one action, the cost --}}
+                        <div x-show="! uiStarting" class="mx-auto grid max-w-3xl overflow-hidden rounded-2xl border border-white/[0.08] bg-[#100f1b] md:grid-cols-[minmax(0,1fr)_15rem]">
+                            {{-- Illustration: a browser window and a phone with a sketched screen --}}
+                            <div class="relative flex h-40 items-center justify-center overflow-hidden border-b border-white/[0.06] bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.06)_1px,transparent_0)] bg-[length:16px_16px] md:order-last md:h-auto md:border-b-0 md:border-l" aria-hidden="true">
+                                <span class="absolute h-36 w-36 rounded-full bg-violet-600/25 blur-3xl"></span>
+                                <span class="absolute left-1/2 top-1/2 flex h-24 w-40 -translate-x-[72%] -translate-y-[58%] flex-col overflow-hidden rounded-lg border border-white/10 bg-[#1a1830] shadow-xl">
+                                    <span class="flex h-4 shrink-0 items-center gap-1 border-b border-white/[0.06] px-1.5">
+                                        <span class="h-1 w-1 rounded-full bg-white/25"></span>
+                                        <span class="h-1 w-1 rounded-full bg-white/25"></span>
+                                        <span class="h-1 w-1 rounded-full bg-white/25"></span>
+                                    </span>
+                                    <span class="flex flex-1 gap-1.5 p-1.5">
+                                        <span class="flex w-7 flex-col gap-1">
+                                            <span class="h-1 rounded-full bg-white/20"></span>
+                                            <span class="h-1 rounded-full bg-white/10"></span>
+                                            <span class="h-1 rounded-full bg-white/10"></span>
+                                        </span>
+                                        <span class="grid flex-1 grid-cols-2 gap-1">
+                                            <span class="rounded bg-violet-500/30"></span>
+                                            <span class="rounded bg-white/10"></span>
+                                            <span class="col-span-2 rounded bg-white/[0.06]"></span>
+                                        </span>
+                                    </span>
+                                </span>
+                                <span class="relative ml-20 flex h-32 w-[4.25rem] rounded-[1.1rem] border border-white/15 bg-zinc-950 p-[3px] shadow-2xl">
+                                    <span class="flex flex-1 flex-col gap-1 rounded-[0.9rem] bg-white p-1.5 pt-2.5">
+                                        <span class="h-1 w-7 rounded-full bg-zinc-300"></span>
+                                        <span class="h-9 rounded-md bg-linear-to-br from-violet-300 to-violet-100"></span>
+                                        <span class="h-1 rounded-full bg-zinc-200"></span>
+                                        <span class="h-1 w-3/4 rounded-full bg-zinc-200"></span>
+                                        <span class="mt-auto h-3 rounded-md bg-violet-600"></span>
+                                    </span>
+                                </span>
+                            </div>
 
-                            <ol class="mx-auto mt-6 grid max-w-lg gap-2 text-left sm:grid-cols-3">
-                                @foreach (['Pilih Web atau Mobile', 'Pilih gaya & warna', 'AI membuat layarnya'] as $stepLabel)
-                                    <li class="flex items-center gap-2.5 rounded-xl border border-white/5 bg-white/[0.02] px-3 py-2.5 text-xs text-zinc-300">
-                                        <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-500/20 text-[10px] font-semibold text-violet-200">{{ $loop->iteration }}</span>
-                                        {{ $stepLabel }}
-                                    </li>
-                                @endforeach
-                            </ol>
-
-                            <div class="mt-6 flex flex-col items-center gap-2">
-                                <x-dash.button variant="primary" icon="sparkles" class="w-full sm:w-auto" x-on:click="openDesign()" x-bind:disabled="busy">Pilih gaya &amp; buat tampilan</x-dash.button>
-                                <p class="text-xs text-zinc-400">Biaya: <strong class="font-medium text-emerald-300">{{ $uiCostLabel }}</strong></p>
+                            <div class="flex flex-col p-6 sm:p-8">
+                                <h3 class="lp-heading-font text-lg font-medium text-white sm:text-xl">Coba aplikasimu sebelum dibangun</h3>
+                                <p class="mt-2 text-sm leading-relaxed text-zinc-400">Pilih perangkat, gaya, dan warna. AI lalu menggambar layar utama dari PRD ini.</p>
+                                <ul class="mt-5 flex flex-col gap-2.5 text-sm text-zinc-300">
+                                    @foreach (['3–5 layar utama sesuai isi PRD', 'Bisa diklik seperti aplikasi sungguhan', 'Kode HTML + Tailwind siap disalin'] as $benefit)
+                                        <li class="flex items-start gap-2.5">
+                                            <x-dash.icon name="check" class="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                                            {{ $benefit }}
+                                        </li>
+                                    @endforeach
+                                </ul>
+                                <div class="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+                                    <x-dash.button variant="primary" icon="sparkles" class="w-full sm:w-auto" x-on:click="openDesign()" x-bind:disabled="busy">Pilih gaya &amp; buat tampilan</x-dash.button>
+                                    <span class="inline-flex items-center justify-center gap-1.5 text-xs text-zinc-400">
+                                        <img src="{{ asset('assets/icon-images/emerald-icon.png') }}" alt="" class="h-3.5 w-3.5 object-contain">
+                                        Biaya <strong class="font-medium text-emerald-300">{{ $uiCostLabel }}</strong>
+                                    </span>
+                                </div>
                             </div>
                         </div>
                     @else
@@ -814,58 +932,60 @@
                                 </div>
                             </div>
 
-                            {{-- Progress / resume --}}
+                            {{-- Progress while the screens are built; a clear resume when it stopped (e.g. the page was reloaded) --}}
                             @if ($pendingCount > 0)
-                                <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-500/20 bg-violet-500/[0.06] px-4 py-3 text-xs">
-                                    <span x-show="uiRunning" class="flex items-center gap-2 text-violet-200">
-                                        <svg class="h-4 w-4 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
-                                        <span x-text="'Membuat layar ' + Math.min(uiDone + 1, uiTotal) + ' dari ' + uiTotal + '… sekitar 1 menit per layar.'"></span>
-                                    </span>
-                                    <span x-show="! uiRunning" class="text-zinc-300">{{ $pendingCount }} layar belum selesai dibuat.</span>
-                                    <x-dash.button size="sm" variant="primary" x-show="! uiRunning" x-on:click="resumeScreens()" x-bind:disabled="busy">Lanjutkan</x-dash.button>
+                                <div class="rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] px-4 py-3.5">
+                                    <div x-show="uiRunning" class="flex flex-col gap-3" role="status">
+                                        <div class="flex items-center gap-3">
+                                            <svg class="h-5 w-5 shrink-0 animate-spin text-violet-300" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
+                                            <div class="min-w-0 flex-1">
+                                                <p class="text-sm font-medium text-white" x-text="'Membuat layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + (uiCurrent.name ? ': ' + uiCurrent.name : '') + '…'"></p>
+                                                <p class="text-xs leading-relaxed text-zinc-400">Sekitar 1 menit per layar. Biarkan halaman ini tetap terbuka.</p>
+                                            </div>
+                                        </div>
+                                        <div class="h-1.5 overflow-hidden rounded-full bg-white/[0.08]" aria-hidden="true">
+                                            <div class="h-full rounded-full bg-violet-500 transition-[width] duration-500" :style="'width:' + Math.max(6, uiCurrent.percent) + '%'"></div>
+                                        </div>
+                                    </div>
+                                    <div x-show="! uiRunning" class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                        <div class="flex min-w-0 flex-1 items-start gap-3">
+                                            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-300" aria-hidden="true">
+                                                <x-dash.icon name="clock" class="h-4 w-4" />
+                                            </span>
+                                            <div class="min-w-0">
+                                                <p class="text-sm font-medium text-white">{{ $pendingCount }} dari {{ $screens->count() }} layar belum dibuat</p>
+                                                <p class="text-xs leading-relaxed text-zinc-400">Prosesnya berhenti, misalnya karena halaman dimuat ulang. Lanjutkan tanpa biaya tambahan.</p>
+                                            </div>
+                                        </div>
+                                        <x-dash.button size="sm" variant="primary" icon="refresh" class="w-full sm:w-auto" x-on:click="resumeScreens()" x-bind:disabled="busy">Lanjutkan</x-dash.button>
+                                    </div>
                                 </div>
                             @endif
 
-                            {{-- Screen switcher (for a phone prototype on wide screens it sits beside the phone instead) --}}
-                            <div x-show="mode !== 'overview'" class="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" :class="mode === 'prototype' ? @js($isMobile ? 'xl:hidden' : '') : ''">
-                                @foreach ($screens as $screen)
-                                    <button type="button" wire:key="pill-{{ $screen->id }}" x-on:click="selected = {{ $screen->id }}" :aria-pressed="selected === {{ $screen->id }}" class="inline-flex h-8 shrink-0 items-center gap-2 rounded-full border px-3 text-xs font-medium transition" :class="selected === {{ $screen->id }} ? 'border-violet-500/40 bg-violet-500/10 text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-white'">
-                                        @if ($screen->status === 'ready')
-                                            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true"></span>
-                                        @elseif ($screen->status === 'failed')
-                                            <span class="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden="true"></span>
-                                        @else
-                                            <span class="h-1.5 w-1.5 rounded-full" :class="generatingId === {{ $screen->id }} ? 'animate-pulse bg-violet-400' : 'bg-zinc-600'" aria-hidden="true"></span>
-                                        @endif
-                                        {{ $loop->iteration }}. {{ $screen->name }}
-                                    </button>
-                                @endforeach
+                            {{-- Screen switcher: one row of pills on every width (scrolls sideways when it does not fit) --}}
+                            <div x-show="mode !== 'overview'" class="flex items-center gap-4">
+                                <div class="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Pilih layar">
+                                    @foreach ($screens as $screen)
+                                        <button type="button" wire:key="pill-{{ $screen->id }}" x-on:click="selected = {{ $screen->id }}" :aria-pressed="selected === {{ $screen->id }}" class="inline-flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-xs font-medium transition" :class="selected === {{ $screen->id }} ? 'border-violet-500/40 bg-violet-500/10 text-white' : 'border-white/10 text-zinc-400 hover:border-white/20 hover:text-white'">
+                                            @if ($screen->status === 'ready')
+                                                <span class="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true"></span>
+                                            @elseif ($screen->status === 'failed')
+                                                <span class="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden="true"></span>
+                                            @else
+                                                <span class="h-1.5 w-1.5 rounded-full" :class="generatingId === {{ $screen->id }} ? 'animate-pulse bg-violet-400' : 'bg-zinc-600'" aria-hidden="true"></span>
+                                            @endif
+                                            {{ $loop->iteration }}. {{ $screen->name }}
+                                        </button>
+                                    @endforeach
+                                </div>
+                                <p x-show="mode === 'prototype'" class="hidden shrink-0 items-center gap-1.5 text-xs text-zinc-400 2xl:flex">
+                                    <x-dash.icon name="mouse-pointer" class="h-3.5 w-3.5 text-violet-300" />
+                                    Klik di dalam layar untuk pindah halaman
+                                </p>
                             </div>
-
 
                             {{-- Stage: the same frames are shown one at a time (prototype) or as a grid (overview) --}}
                             <div x-ref="stage" data-mobile="{{ $isMobile ? 1 : 0 }}" x-show="mode !== 'code'" class="invisible relative rounded-2xl border border-white/10 bg-white/[0.02] bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.06)_1px,transparent_0)] bg-[length:20px_20px] p-4 [&:fullscreen]:overflow-auto [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen]:bg-zinc-950" :class="{ 'invisible': ! fitted }">
-                                @if ($isMobile)
-                                    {{-- Wide screens: screen list on the left, how-to on the right of the phone --}}
-                                    <nav x-show="mode === 'prototype'" aria-label="Daftar layar" class="absolute left-4 top-4 hidden w-48 flex-col gap-1 xl:flex">
-                                        <p class="mb-1 px-2.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">Layar</p>
-                                        @foreach ($screens as $screen)
-                                            <button type="button" wire:key="side-{{ $screen->id }}" x-on:click="selected = {{ $screen->id }}" :aria-pressed="selected === {{ $screen->id }}" class="flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-xs font-medium transition" :class="selected === {{ $screen->id }} ? 'bg-violet-500/15 text-white' : 'text-zinc-400 hover:bg-white/[0.04] hover:text-white'">
-                                                <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-white/[0.06] text-[10px] tabular-nums">{{ $loop->iteration }}</span>
-                                                <span class="min-w-0 flex-1 truncate">{{ $screen->name }}</span>
-                                                @if ($screen->status === 'failed')
-                                                    <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-red-400" aria-hidden="true"></span>
-                                                @elseif ($screen->status !== 'ready')
-                                                    <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="generatingId === {{ $screen->id }} ? 'animate-pulse bg-violet-400' : 'bg-zinc-600'" aria-hidden="true"></span>
-                                                @endif
-                                            </button>
-                                        @endforeach
-                                    </nav>
-                                    <p x-show="mode === 'prototype'" class="pointer-events-none absolute right-5 top-5 hidden max-w-[12rem] text-xs leading-relaxed text-zinc-400 xl:block">
-                                        <x-dash.icon name="mouse-pointer" class="mb-1.5 h-4 w-4 text-violet-300" />
-                                        Klik tombol atau menu di dalam tampilan untuk pindah layar, seperti aplikasi sungguhan.
-                                    </p>
-                                @endif
                                 <p x-show="mode === 'overview'" style="display: none;" class="mb-4 text-xs text-zinc-400">Klik salah satu layar untuk melihat pilihan: coba, salin kode, atau unduh.</p>
 
                                 <div :class="mode === 'overview' ? @js($frameGrid) : 'flex justify-center'">
@@ -875,6 +995,7 @@
                                             data-frame
                                             data-screen-id="{{ $screen->id }}"
                                             data-screen-slug="{{ $screen->slug }}"
+                                            data-screen-name="{{ $screen->name }}"
                                             data-screen-status="{{ $screen->status }}"
                                             x-data="{ vw: 0 }"
                                             x-show="mode === 'overview' || selected === {{ $screen->id }}"
@@ -1090,43 +1211,162 @@
                     @endif
                 </section>
 
-                {{-- TAB: ROADMAP --}}
+                {{-- TAB: ROADMAP (work plan: milestones with their tasks; older projects: a numbered list) --}}
                 <section id="panel-roadmap" role="tabpanel" aria-labelledby="tab-roadmap" tabindex="0" x-show="tab === 'roadmap'" style="display: none;" class="mx-auto max-w-4xl rounded-2xl">
                     <h2 class="sr-only">Roadmap</h2>
                     @if ($roadmaps->isNotEmpty())
-                        <ol class="flex flex-col">
-                            @foreach ($roadmaps as $step)
-                                <li wire:key="step-{{ $step->id }}" class="relative flex gap-3 pb-4 last:pb-0 sm:gap-4">
-                                    @unless ($loop->last)
-                                        <span class="absolute bottom-1 left-4 top-9 w-px -translate-x-1/2 bg-white/10" aria-hidden="true"></span>
-                                    @endunless
-                                    <span @class([
-                                        'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums',
-                                        'border-violet-500/40 bg-violet-500/15 text-violet-200' => $loop->first,
-                                        'border-white/10 bg-[#100f1b] text-zinc-400' => ! $loop->first,
-                                    ])>{{ $loop->iteration }}</span>
-                                    <div class="min-w-0 flex-1 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
-                                        <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                                            <h3 class="flex min-w-0 items-start gap-2 text-sm font-medium text-white">
-                                                @if ($step->icon)
-                                                    <span class="shrink-0" aria-hidden="true">{{ $step->icon }}</span>
-                                                @endif
-                                                <span class="min-w-0 break-words">{{ $step->title }}</span>
-                                            </h3>
-                                            @if ($step->time)
-                                                <x-dash.badge class="shrink-0">
-                                                    <x-dash.icon name="clock" class="h-3 w-3" />
-                                                    {{ $step->time }}
-                                                </x-dash.badge>
-                                            @endif
-                                        </div>
-                                        @if ($step->description)
-                                            <p class="mt-2 whitespace-pre-line break-words text-xs leading-relaxed text-zinc-400">{{ $step->description }}</p>
-                                        @endif
+                        @if ($plan['detailed'])
+                            <dl class="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+                                @foreach ($planStats as [$statLabel, $statValue])
+                                    <div class="min-w-0 rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-3">
+                                        <dt class="truncate text-[11px] text-zinc-400">{{ $statLabel }}</dt>
+                                        <dd class="mt-0.5 text-base font-semibold tabular-nums text-white">{{ $statValue }}</dd>
                                     </div>
-                                </li>
+                                @endforeach
+                            </dl>
+                        @endif
+
+                        <div class="flex flex-col gap-8">
+                            @foreach ($plan['groups'] as $group)
+                                @php
+                                    $groupMilestone = $group['milestone'];
+                                @endphp
+                                <div wire:key="milestone-{{ $groupMilestone?->id ?? 'rest' }}">
+                                    @if ($groupMilestone)
+                                        <header class="mb-4 rounded-2xl border border-violet-500/15 bg-violet-500/[0.04] p-4 sm:p-5">
+                                            <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                                                @if ($groupMilestone->code)
+                                                    <x-dash.badge variant="violet" class="shrink-0 font-mono">
+                                                        <x-dash.icon name="flag" class="h-3 w-3" />
+                                                        {{ $groupMilestone->code }}
+                                                    </x-dash.badge>
+                                                @endif
+                                                <h3 class="min-w-0 break-words text-sm font-semibold text-white">{{ $groupMilestone->name }}</h3>
+                                            </div>
+                                            <p class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-zinc-400">
+                                                @if ($groupMilestone->deadline_day)
+                                                    <span>Target hari ke-{{ $groupMilestone->deadline_day }}</span>
+                                                @endif
+                                                <span>{{ $group['tasks']->count() }} task{{ $group['hours'] > 0 ? ' · ' . $hoursLabel($group['hours']) . ' jam' : '' }}</span>
+                                            </p>
+                                            @if ($groupMilestone->goal)
+                                                <p class="mt-2 break-words text-xs leading-relaxed text-zinc-400"><span class="font-medium text-zinc-300">Selesai saat:</span> {{ $groupMilestone->goal }}</p>
+                                            @endif
+                                        </header>
+                                    @elseif (count($plan['groups']) > 1)
+                                        <h3 class="mb-4 text-sm font-semibold text-white">Task lainnya</h3>
+                                    @endif
+
+                                    <ol class="flex flex-col">
+                                        @foreach ($group['tasks'] as $step)
+                                            @php
+                                                $stepBlocks = filled($step->code) ? ($plan['blocks'][$step->code] ?? []) : [];
+                                            @endphp
+                                            <li wire:key="step-{{ $step->id }}" class="relative flex gap-3 pb-4 last:pb-0 sm:gap-4">
+                                                @unless ($loop->last)
+                                                    <span @class([
+                                                        'absolute bottom-1 w-px -translate-x-1/2 bg-white/10',
+                                                        'left-6 top-8' => filled($step->code),
+                                                        'left-4 top-9' => blank($step->code),
+                                                    ]) aria-hidden="true"></span>
+                                                @endunless
+                                                @if (filled($step->code))
+                                                    <span class="relative flex h-7 w-12 shrink-0 items-center justify-center rounded-full border border-violet-500/30 bg-[#100f1b] font-mono text-[11px] font-semibold text-violet-200">{{ $step->code }}</span>
+                                                @else
+                                                    <span @class([
+                                                        'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold tabular-nums',
+                                                        'border-violet-500/40 bg-violet-500/15 text-violet-200' => $loop->first,
+                                                        'border-white/10 bg-[#100f1b] text-zinc-400' => ! $loop->first,
+                                                    ])>{{ $loop->iteration }}</span>
+                                                @endif
+                                                <div class="min-w-0 flex-1 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
+                                                    <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                                                        <{{ $taskHeading }} class="flex min-w-0 items-start gap-2 text-sm font-medium text-white">
+                                                            @if ($step->priority)
+                                                                <x-dash.icon name="star" class="mt-0.5 h-3.5 w-3.5 shrink-0 fill-current text-amber-300" />
+                                                                <span class="sr-only">Prioritas tinggi:</span>
+                                                            @endif
+                                                            @if ($step->icon)
+                                                                <span class="shrink-0" aria-hidden="true">{{ $step->icon }}</span>
+                                                            @endif
+                                                            <span class="min-w-0 break-words">{{ $step->title }}</span>
+                                                        </{{ $taskHeading }}>
+                                                        @if ($step->allocated_hours || $step->time)
+                                                            <div class="flex shrink-0 flex-wrap gap-1.5">
+                                                                @if ($step->allocated_hours)
+                                                                    <x-dash.badge>
+                                                                        <x-dash.icon name="clock" class="h-3 w-3" />
+                                                                        {{ $hoursLabel($step->allocated_hours) }} jam
+                                                                    </x-dash.badge>
+                                                                @endif
+                                                                @if ($step->time)
+                                                                    <x-dash.badge>
+                                                                        <x-dash.icon :name="$plan['detailed'] ? 'calendar' : 'clock'" class="h-3 w-3" />
+                                                                        {{ $step->time }}
+                                                                    </x-dash.badge>
+                                                                @endif
+                                                            </div>
+                                                        @endif
+                                                    </div>
+
+                                                    @if ($step->assignee_role || ! empty($step->tags) || ! empty($step->requirement_refs))
+                                                        <div class="mt-3 flex flex-wrap gap-1.5">
+                                                            @if ($step->assignee_role)
+                                                                <x-dash.badge class="max-w-full">
+                                                                    <x-dash.icon name="user" class="h-3 w-3 shrink-0" />
+                                                                    <span class="truncate">{{ $step->assignee_role }}</span>
+                                                                </x-dash.badge>
+                                                            @endif
+                                                            @foreach ((array) $step->tags as $tag)
+                                                                <x-dash.badge class="max-w-full"><span class="truncate">#{{ $tag }}</span></x-dash.badge>
+                                                            @endforeach
+                                                            @if (! empty($step->requirement_refs))
+                                                                <x-dash.badge variant="violet" class="max-w-full"><span class="break-words">Memenuhi {{ implode(', ', $step->requirement_refs) }}</span></x-dash.badge>
+                                                            @endif
+                                                        </div>
+                                                    @endif
+
+                                                    @if ($step->description)
+                                                        <p class="mt-3 whitespace-pre-line break-words text-xs leading-relaxed text-zinc-400">{{ $step->description }}</p>
+                                                    @endif
+
+                                                    @if (! empty($step->sub_tasks))
+                                                        <div class="mt-3">
+                                                            <p class="text-[11px] font-medium text-zinc-400">Sub-task</p>
+                                                            <ul class="mt-1.5 flex flex-col gap-1.5">
+                                                                @foreach ($step->sub_tasks as $subTask)
+                                                                    <li class="flex items-start gap-2 text-xs leading-relaxed text-zinc-300">
+                                                                        <span class="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border border-white/20" aria-hidden="true"></span>
+                                                                        <span class="min-w-0 break-words">{{ $subTask }}</span>
+                                                                    </li>
+                                                                @endforeach
+                                                            </ul>
+                                                        </div>
+                                                    @endif
+
+                                                    @if (! empty($step->blocked_by) || $stepBlocks !== [])
+                                                        <div class="mt-3 flex flex-wrap gap-1.5 border-t border-white/5 pt-3">
+                                                            @if (! empty($step->blocked_by))
+                                                                <x-dash.badge variant="amber">
+                                                                    <x-dash.icon name="lock" class="h-3 w-3" />
+                                                                    Diblokir oleh {{ implode(', ', $step->blocked_by) }}
+                                                                </x-dash.badge>
+                                                            @endif
+                                                            @if ($stepBlocks !== [])
+                                                                <x-dash.badge>
+                                                                    <x-dash.icon name="arrow-right" class="h-3 w-3" />
+                                                                    Memblokir {{ implode(', ', $stepBlocks) }}
+                                                                </x-dash.badge>
+                                                            @endif
+                                                        </div>
+                                                    @endif
+                                                </div>
+                                            </li>
+                                        @endforeach
+                                    </ol>
+                                </div>
                             @endforeach
-                        </ol>
+                        </div>
                     @else
                         <x-dash.empty-state icon="list-checks" title="Roadmap belum ada" description="Minta lewat chat, misalnya “Buatkan langkah-langkah pengerjaannya”." />
                     @endif
@@ -1248,67 +1488,44 @@
                     {{-- Source of the downloadable context file (read with textContent) --}}
                     <div x-ref="aiContextSource" class="hidden" aria-hidden="true">{{ $aiContext }}</div>
 
-                    <div class="rounded-2xl border border-white/10 bg-white/[0.02] p-5 sm:p-6">
-                        <div class="flex items-start gap-3">
-                            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-violet-500/20 bg-violet-500/10 text-violet-300">
-                                <x-dash.icon name="bot" class="h-5 w-5" />
-                            </span>
+                    {{-- One card: the file and its download, how to use it, then the public link as the alternative --}}
+                    <div class="max-w-4xl divide-y divide-white/[0.06] rounded-2xl border border-white/10 bg-white/[0.02]">
+                        <div class="flex flex-col gap-4 p-5 sm:p-6 @xl:flex-row @xl:items-start @xl:justify-between">
                             <div class="min-w-0">
-                                <h3 class="text-sm font-medium text-white">Lanjut ngoding bareng AI</h3>
-                                <p class="mt-1 text-xs leading-relaxed text-zinc-400">Satu file berisi PRD, tech stack, skema database, roadmap, dan biaya proyek ini. Cocok untuk Cursor, VS Code, Windsurf, Claude, atau ChatGPT.</p>
+                                <h3 class="text-sm font-medium text-white">File konteks untuk asisten AI</h3>
+                                <p class="mt-1 text-xs leading-relaxed text-zinc-400">Satu file Markdown yang memuat PRD, tech stack, skema database, roadmap, dan estimasi biaya proyek. Dapat digunakan di Cursor, VS Code, Windsurf, Claude, maupun ChatGPT.</p>
                             </div>
-                        </div>
-                        <ol class="mt-5 grid gap-2.5 @3xl:grid-cols-3">
-                            <li class="flex gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3.5 text-xs leading-relaxed text-zinc-400">
-                                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold text-zinc-300">1</span>
-                                <span class="min-w-0">Unduh file <code class="wrap-break-word rounded bg-white/[0.06] px-1 py-0.5 font-mono text-[11px] text-zinc-200">{{ $contextFilename }}</code></span>
-                            </li>
-                            <li class="flex gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3.5 text-xs leading-relaxed text-zinc-400">
-                                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold text-zinc-300">2</span>
-                                <span class="min-w-0">Simpan file itu di folder utama proyek kodinganmu.</span>
-                            </li>
-                            <li class="flex gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3.5 text-xs leading-relaxed text-zinc-400">
-                                <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold text-zinc-300">3</span>
-                                <span class="min-w-0">Minta AI merujuk file itu, misalnya <span class="wrap-break-word text-violet-300">“Buat migration sesuai {{ $contextFilename }}”</span>.</span>
-                            </li>
-                        </ol>
-                    </div>
-
-                    <div class="grid gap-3 @3xl:grid-cols-2">
-                        <div class="flex flex-col gap-5 rounded-2xl border border-white/10 bg-white/[0.02] p-5 sm:p-6">
-                            <div class="flex items-start gap-3">
-                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300">
-                                    <x-dash.icon name="file" class="h-4 w-4" />
-                                </span>
-                                <div class="min-w-0">
-                                    <h3 class="text-sm font-medium text-white">File Markdown</h3>
-                                    <p class="mt-1 text-xs leading-relaxed text-zinc-400">Unduh seluruh spesifikasi proyek sebagai satu file <span class="font-mono">.md</span>.</p>
-                                </div>
-                            </div>
-                            <x-dash.button icon="download" class="mt-auto w-full" x-on:click="downloadText(contextFilename, $refs.aiContextSource.textContent)">Unduh file konteks</x-dash.button>
+                            <x-dash.button variant="primary" icon="download" x-on:click="downloadText(contextFilename, $refs.aiContextSource.textContent)">Unduh file</x-dash.button>
                         </div>
 
-                        <div class="flex flex-col gap-5 rounded-2xl border border-white/10 bg-white/[0.02] p-5 sm:p-6" x-data="{ copied: false, failed: false }">
-                            <div class="flex items-start gap-3">
-                                <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300">
-                                    <x-dash.icon name="link" class="h-4 w-4" />
-                                </span>
-                                <div class="min-w-0">
-                                    <h3 class="text-sm font-medium text-white">Link publik</h3>
-                                    <p class="mt-1 text-xs leading-relaxed text-zinc-400">AI online bisa langsung membaca spesifikasi ini dalam format Markdown.</p>
-                                </div>
-                            </div>
-                            <div class="mt-auto">
-                                <label for="project-share-link" class="sr-only">Link publik proyek</label>
-                                <div class="flex gap-2">
-                                    <input id="project-share-link" type="text" readonly value="{{ $shareUrl }}" x-on:focus="$el.select()" class="h-10 min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 font-mono text-xs text-zinc-300 focus:border-violet-500/60 focus:outline-none focus:ring-2 focus:ring-violet-500/20">
-                                    <x-dash.button icon="copy" x-on:click="copyText(shareUrl).then(() => { copied = true; failed = false; setTimeout(() => copied = false, 2000); }, () => { failed = true; })">
-                                        <span x-text="copied ? 'Tersalin' : 'Salin'">Salin</span>
-                                    </x-dash.button>
-                                </div>
-                                <p x-show="! failed" class="mt-2 text-[11px] leading-relaxed text-zinc-400">Siapa pun yang punya link ini bisa membaca spesifikasi proyekmu.</p>
-                                <p x-show="failed" style="display: none;" class="mt-2 text-[11px] leading-relaxed text-red-400">Gagal menyalin otomatis. Salin link di atas secara manual ya.</p>
-                            </div>
+                        <div class="p-5 sm:p-6">
+                            <h3 class="text-xs font-medium text-zinc-300">Cara menggunakan</h3>
+                            <ol class="mt-4 flex flex-col gap-5">
+                                <li class="flex gap-3">
+                                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold text-zinc-300" aria-hidden="true">1</span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-[13px] leading-6 text-zinc-200">Simpan file berikut di folder utama proyek.</p>
+                                        <x-dash.copy-field class="mt-2" :value="$contextFilename" label="nama file" />
+                                    </div>
+                                </li>
+                                <li class="flex gap-3">
+                                    <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold text-zinc-300" aria-hidden="true">2</span>
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-[13px] leading-6 text-zinc-200">Kirim perintah berikut kepada asisten AI.</p>
+                                        <x-dash.copy-field class="mt-2" :value="$agentPrompt" label="perintah" :mono="false" />
+                                    </div>
+                                </li>
+                            </ol>
+                        </div>
+
+                        <div class="p-5 sm:p-6">
+                            <h3 class="text-sm font-medium text-white">Tautan publik</h3>
+                            <p class="mt-1 text-xs leading-relaxed text-zinc-400">Untuk asisten AI berbasis web, kirimkan tautan ini agar spesifikasi dapat dibaca langsung dalam format Markdown.</p>
+                            <x-dash.copy-field class="mt-3" :value="$shareUrl" label="tautan publik" />
+                            <p class="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-zinc-400">
+                                <x-dash.icon name="info" class="mt-px h-3.5 w-3.5 shrink-0" />
+                                Siapa pun yang memiliki tautan ini dapat membaca spesifikasi proyek.
+                            </p>
                         </div>
                     </div>
                 </section>
@@ -1320,17 +1537,10 @@
 
     {{-- DESIGN PICKER: shown before every UI generation (first time and "Buat ulang") --}}
     @php
-        // Mini previews of the style presets in config/ui_generation.php (complete class names for Tailwind)
-        $stylePreviews = [
-            'auto' => ['label' => 'Pilihan AI', 'hint' => 'AI memilih gaya yang paling cocok dengan PRD', 'bg' => 'bg-linear-to-br from-violet-200 via-sky-100 to-emerald-100', 'ink' => 'text-zinc-800', 'bar' => 'bg-zinc-900/15', 'radius' => 'rounded-lg', 'serif' => false],
-            'calm' => ['bg' => 'bg-slate-100', 'ink' => 'text-slate-700', 'bar' => 'bg-slate-300', 'radius' => 'rounded-md', 'serif' => false],
-            'warm' => ['bg' => 'bg-amber-50', 'ink' => 'text-stone-800', 'bar' => 'bg-stone-300', 'radius' => 'rounded-xl', 'serif' => false],
-            'bold' => ['bg' => 'bg-zinc-900', 'ink' => 'text-white', 'bar' => 'bg-white/30', 'radius' => 'rounded-md', 'serif' => false],
-            'elegant' => ['bg' => 'bg-stone-100', 'ink' => 'text-stone-900', 'bar' => 'bg-stone-300', 'radius' => 'rounded-full', 'serif' => true],
-            'professional' => ['bg' => 'bg-slate-200', 'ink' => 'text-slate-800', 'bar' => 'bg-slate-400/60', 'radius' => 'rounded-sm', 'serif' => false],
-        ];
+        // Style presets of config/ui_generation.php; each one gets its own mini preview below
+        $stylePreviews = ['auto' => ['label' => 'Pilihan AI', 'hint' => 'AI memilih gaya yang paling cocok dengan PRD']];
         foreach (config('ui_generation.styles') as $key => $preset) {
-            $stylePreviews[$key] += ['label' => $preset['label'], 'hint' => $preset['hint']];
+            $stylePreviews[$key] = ['label' => $preset['label'], 'hint' => $preset['hint']];
         }
         $colorNames = ['indigo' => 'Indigo', 'violet' => 'Ungu', 'blue' => 'Biru', 'teal' => 'Teal', 'emerald' => 'Hijau', 'amber' => 'Kuning', 'orange' => 'Oranye', 'rose' => 'Merah muda'];
     @endphp
@@ -1376,14 +1586,73 @@
                                 class="relative flex flex-col overflow-hidden rounded-xl border text-left transition"
                                 :class="styleChoice === @js($key) ? 'border-violet-500/70 bg-violet-500/[0.08] ring-2 ring-violet-500/25' : 'border-white/10 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'"
                             >
-                                {{-- Mini preview: type, shape and the chosen color --}}
-                                <span class="flex h-16 items-center gap-2.5 px-3 {{ $style['bg'] }}" aria-hidden="true">
-                                    <span @class(['text-2xl leading-none', $style['ink'], 'font-serif' => $style['serif'], 'font-semibold' => ! $style['serif']])>Aa</span>
-                                    <span class="flex min-w-0 flex-1 flex-col gap-1.5">
-                                        <span class="h-1.5 w-full {{ $style['radius'] }} {{ $style['bar'] }}"></span>
-                                        <span class="h-1.5 w-2/3 {{ $style['radius'] }} {{ $style['bar'] }}"></span>
-                                    </span>
-                                    <span class="h-5 w-8 shrink-0 {{ $style['radius'] }}" :style="'background-color:' + (colorChoice === 'auto' ? '#8b5cf6' : colorHex[colorChoice])"></span>
+                                {{-- Mini preview of the style (shape, type, density); the accent follows the chosen color --}}
+                                <span class="flex h-20 overflow-hidden border-b border-white/[0.06]" aria-hidden="true">
+                                    @switch($key)
+                                        @case('auto')
+                                            <span class="flex flex-1 items-center justify-center bg-linear-to-br from-violet-200 via-sky-100 to-emerald-100">
+                                                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-white/80 text-violet-600 shadow-sm">
+                                                    <x-dash.icon name="sparkles" class="h-5 w-5" />
+                                                </span>
+                                            </span>
+                                            @break
+                                        @case('calm')
+                                            <span class="flex flex-1 flex-col justify-center gap-2 bg-slate-50 px-4">
+                                                <span class="h-2 w-16 rounded-md bg-slate-300"></span>
+                                                <span class="h-1.5 w-full rounded-md bg-slate-200"></span>
+                                                <span class="flex gap-1.5">
+                                                    <span class="h-4 w-12 rounded-md" :style="accentStyle"></span>
+                                                    <span class="h-4 w-10 rounded-md border border-slate-300 bg-white"></span>
+                                                </span>
+                                            </span>
+                                            @break
+                                        @case('warm')
+                                            <span class="flex flex-1 items-center gap-3 bg-amber-50 px-4">
+                                                <span class="h-10 w-10 shrink-0 rounded-full bg-orange-200"></span>
+                                                <span class="flex min-w-0 flex-1 flex-col gap-1.5">
+                                                    <span class="h-2 w-4/5 rounded-full bg-stone-300"></span>
+                                                    <span class="h-5 w-14 rounded-full" :style="accentStyle"></span>
+                                                </span>
+                                            </span>
+                                            @break
+                                        @case('bold')
+                                            <span class="theme-fixed flex flex-1 items-end justify-between gap-2 bg-zinc-900 px-4 pb-3">
+                                                <span class="text-3xl font-extrabold leading-none tracking-tight text-white">87%</span>
+                                                <span class="flex items-end gap-1">
+                                                    <span class="h-3 w-2.5 rounded-sm bg-white/25"></span>
+                                                    <span class="h-6 w-2.5 rounded-sm bg-white/40"></span>
+                                                    <span class="h-10 w-2.5 rounded-sm" :style="accentStyle"></span>
+                                                </span>
+                                            </span>
+                                            @break
+                                        @case('elegant')
+                                            <span class="flex flex-1 flex-col items-center justify-center gap-1.5 bg-stone-100 px-4">
+                                                <span class="font-serif text-2xl italic leading-none text-stone-900">Aa</span>
+                                                <span class="h-px w-10 bg-stone-400"></span>
+                                                <span class="h-3.5 w-14 rounded-full" :style="accentStyle"></span>
+                                            </span>
+                                            @break
+                                        @default
+                                            <span class="flex flex-1 items-center bg-slate-100 px-3">
+                                                <span class="flex w-full flex-col gap-1 rounded-sm border border-slate-300 bg-white p-1.5">
+                                                    <span class="flex gap-1">
+                                                        <span class="h-1.5 w-5 rounded-sm" :style="accentStyle"></span>
+                                                        <span class="h-1.5 flex-1 rounded-sm bg-slate-300"></span>
+                                                        <span class="h-1.5 w-4 rounded-sm bg-slate-300"></span>
+                                                    </span>
+                                                    <span class="flex gap-1">
+                                                        <span class="h-1.5 w-5 rounded-sm bg-slate-200"></span>
+                                                        <span class="h-1.5 flex-1 rounded-sm bg-slate-200"></span>
+                                                        <span class="h-1.5 w-4 rounded-sm bg-slate-200"></span>
+                                                    </span>
+                                                    <span class="flex gap-1">
+                                                        <span class="h-1.5 w-5 rounded-sm bg-slate-200"></span>
+                                                        <span class="h-1.5 flex-1 rounded-sm bg-slate-200"></span>
+                                                        <span class="h-1.5 w-4 rounded-sm bg-slate-200"></span>
+                                                    </span>
+                                                </span>
+                                            </span>
+                                    @endswitch
                                 </span>
                                 <span class="flex flex-1 flex-col gap-0.5 p-3">
                                     <span class="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-white">

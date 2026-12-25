@@ -302,6 +302,54 @@ class AdminController extends Controller
         return back()->with('success', "Proyek '{$title}' berhasil dihapus.");
     }
 
+    /**
+     * Questions sent from the help popup, unanswered first.
+     */
+    public function support()
+    {
+        return view('admin.support', [
+            'openCount' => Inbox::where('type', Inbox::TYPE_SUPPORT)->where('invitation_status', Inbox::SUPPORT_OPEN)->count(),
+            'questions' => Inbox::where('type', Inbox::TYPE_SUPPORT)
+                ->with(['user', 'workspace'])
+                ->orderByRaw('CASE WHEN invitation_status = ? THEN 0 ELSE 1 END', [Inbox::SUPPORT_OPEN])
+                ->latest()
+                ->orderByDesc('id')
+                ->paginate(self::PER_PAGE),
+        ]);
+    }
+
+    /**
+     * Answers a question: the reply lands in the asker's inbox (with the question quoted).
+     */
+    public function replySupport(Request $request, int $inbox)
+    {
+        $question = Inbox::where('type', Inbox::TYPE_SUPPORT)->findOrFail($inbox);
+
+        $data = $request->validateWithBag('reply' . $question->id, [
+            'reply' => ['required', 'string', 'max:4000'],
+        ], [
+            'reply.required' => 'Tulis balasannya dulu.',
+            'reply.max' => 'Maksimal 4000 karakter.',
+        ]);
+
+        DB::transaction(function () use ($question, $data) {
+            Inbox::create([
+                'user_id' => $question->user_id,
+                'type' => Inbox::TYPE_SUPPORT_REPLY,
+                'sender' => 'Tim ideora',
+                'avatar' => '💬',
+                'avatar_bg' => 'bg-violet-500/10 text-violet-300 border border-violet-500/20',
+                'subject' => "Balasan: {$question->subject}",
+                'content' => trim($data['reply']) . "\n\n—\nPertanyaanmu:\n{$question->content}",
+                'unread' => true,
+            ]);
+
+            $question->update(['invitation_status' => Inbox::SUPPORT_ANSWERED]);
+        });
+
+        return back()->with('success', 'Balasan terkirim ke Inbox ' . ($question->user->name ?? 'pengguna') . '.');
+    }
+
     protected function searchTerm(Request $request): string
     {
         $search = $request->query('q');

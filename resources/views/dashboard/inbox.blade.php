@@ -9,15 +9,22 @@
         $inboxTones = [
             'invitation' => 'border-violet-500/20 bg-violet-500/10 text-violet-300',
             'billing' => 'border-emerald-500/20 bg-emerald-500/10 text-emerald-300',
+            'support' => 'border-violet-500/20 bg-violet-500/10 text-violet-300',
             'info' => 'border-white/10 bg-white/[0.04] text-zinc-300',
         ];
 
         $inboxMessages = auth()->user()->inboxes()
+            // The user's own questions to the team are for the admins; only the answers are shown here
+            ->where('type', '!=', \App\Models\Inbox::TYPE_SUPPORT)
             ->with('workspace')
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(function ($msg) use ($inboxTones) {
-                $kind = in_array($msg->type, ['invitation', 'billing'], true) ? $msg->type : 'info';
+                $kind = match ($msg->type) {
+                    'invitation', 'billing' => $msg->type,
+                    \App\Models\Inbox::TYPE_SUPPORT_REPLY => 'support',
+                    default => 'info',
+                };
                 $avatar = (string) $msg->avatar;
                 $sentAt = $msg->created_at?->locale('id');
 
@@ -150,6 +157,7 @@
                                         <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border" :class="msg.tone" aria-hidden="true">
                                             <x-dash.icon name="user-plus" class="h-[18px] w-[18px]" x-show="msg.kind === 'invitation'" />
                                             <x-dash.icon name="receipt" class="h-[18px] w-[18px]" x-show="msg.kind === 'billing'" />
+                                            <x-dash.icon name="message" class="h-[18px] w-[18px]" x-show="msg.kind === 'support'" />
                                             <x-dash.icon name="bell" class="h-[18px] w-[18px]" x-show="msg.kind === 'info'" />
                                         </span>
                                     </template>
@@ -224,6 +232,7 @@
                                     <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border" :class="activeMessage.tone" aria-hidden="true">
                                         <x-dash.icon name="user-plus" class="h-[18px] w-[18px]" x-show="activeMessage.kind === 'invitation'" />
                                         <x-dash.icon name="receipt" class="h-[18px] w-[18px]" x-show="activeMessage.kind === 'billing'" />
+                                        <x-dash.icon name="message" class="h-[18px] w-[18px]" x-show="activeMessage.kind === 'support'" />
                                         <x-dash.icon name="bell" class="h-[18px] w-[18px]" x-show="activeMessage.kind === 'info'" />
                                     </span>
                                 </template>
@@ -262,6 +271,13 @@
                                 <x-dash.button variant="primary" icon="check" class="w-full sm:w-auto" x-on:click="respondInvitation(activeMessage, 'accepted')" x-bind:disabled="responding !== null">
                                     <span x-text="responding === 'accepted' ? 'Memproses…' : 'Terima undangan'">Terima undangan</span>
                                 </x-dash.button>
+                            </div>
+                        </template>
+
+                        {{-- An answer from the team: a follow-up goes through the form in the help popup --}}
+                        <template x-if="activeMessage.kind === 'support'">
+                            <div class="flex shrink-0 justify-end border-t border-white/5 px-6 py-4">
+                                <x-dash.button icon="message" x-on:click="closeMessage(); activeHelpTab = 'ask'; helpModalOpen = true">Tanya lagi</x-dash.button>
                             </div>
                         </template>
                     </div>

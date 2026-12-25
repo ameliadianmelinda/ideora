@@ -13,6 +13,7 @@
         <link rel="icon" type="image/png" href="{{ asset('assets/icon-images/ideora-icon.png') }}">
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('partials.theme')
     </head>
     <body class="lp-body relative flex min-h-dvh items-center justify-center bg-zinc-950 p-6 text-white antialiased">
         {{-- Fixed and clipped, so the glow never makes the page wider than the screen --}}

@@ -13,6 +13,7 @@
         <link rel="icon" type="image/png" href="{{ asset('assets/icon-images/ideora-icon.png') }}">
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('partials.theme')
     </head>
     {{-- Shown when a form is sent with an expired security token, e.g. the sign-in page was left open for hours --}}
     <body class="lp-body relative flex min-h-dvh items-center justify-center bg-zinc-950 p-6 text-white antialiased">

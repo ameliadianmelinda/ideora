@@ -23,10 +23,12 @@ class Project extends Model
         'ui_theme',
         'ui_style',
         'ui_generation_count',
+        'chat_suggestions',
     ];
 
     protected $casts = [
         'ui_style' => 'array',
+        'chat_suggestions' => 'array',
     ];
 
     public function user(): BelongsTo
@@ -47,6 +49,11 @@ class Project extends Model
     public function roadmaps(): HasMany
     {
         return $this->hasMany(Roadmap::class)->orderBy('id');
+    }
+
+    public function milestones(): HasMany
+    {
+        return $this->hasMany(Milestone::class)->orderBy('id');
     }
 
     public function dbSchemas(): HasMany

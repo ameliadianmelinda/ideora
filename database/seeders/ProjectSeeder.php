@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Project;
 use App\Models\TechStack;
 use App\Models\Roadmap;
+use App\Models\Milestone;
 use App\Models\DbSchema;
 use App\Models\DbColumn;
 use App\Models\ProjectCost;
@@ -24,6 +25,7 @@ class ProjectSeeder extends Seeder
         Project::truncate();
         TechStack::truncate();
         Roadmap::truncate();
+        Milestone::truncate();
         DbSchema::truncate();
         DbColumn::truncate();
         ProjectCost::truncate();

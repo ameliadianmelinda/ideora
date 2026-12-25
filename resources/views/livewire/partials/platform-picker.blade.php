@@ -34,7 +34,7 @@
         </button>
     @endforeach
 </div>
-<p class="mt-2.5 text-left text-[11px] leading-relaxed text-zinc-500">
+<p class="mt-2.5 text-left text-[11px] leading-relaxed text-zinc-400">
     Saran kami <strong class="font-medium text-zinc-300">{{ $recommended === 'mobile' ? 'Mobile' : 'Web' }}</strong>,
     {{ $recommended === 'mobile' ? 'karena tech stack proyek ini untuk aplikasi HP.' : 'karena tech stack proyek ini berbasis web.' }}
 </p>

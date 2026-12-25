@@ -49,7 +49,8 @@ class AIService
             Log::info("Attempting AI generation with {$provider} using API Key {$keyIndexNum} of {$totalKeys}...");
 
             try {
-                $result = static::requestRaw($provider, $providerConfig, $apiKey, $model, $prompt, true, 120);
+                // 170 seconds: the callers allow 180 (set_time_limit) for the whole request
+                $result = static::requestRaw($provider, $providerConfig, $apiKey, $model, $prompt, true, 170);
                 if (! empty($result['unsupported'])) {
                     return ['error' => $result['error']];
                 }
@@ -295,7 +296,7 @@ class AIService
                 ])
                 ->post('https://api.anthropic.com/v1/messages', [
                     'model' => $model,
-                    'max_tokens' => $json ? 4000 : 16000,
+                    'max_tokens' => $json ? 8192 : 16000,
                     'messages' => [
                         ['role' => 'user', 'content' => $prompt],
                     ],

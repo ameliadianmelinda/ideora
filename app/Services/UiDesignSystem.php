@@ -41,7 +41,7 @@ class UiDesignSystem
             'title' => $project->title,
             'description' => (string) $project->description,
             'tables' => $project->dbSchemas->pluck('table_name')->filter()->implode(', ') ?: '-',
-            'prd' => Str::limit((string) $project->prd_markdown, 3000),
+            'prd' => self::prdSummary($project->prd_markdown, 4500),
             'max_screens' => $config['max_screens'],
             'palettes' => implode(', ', $config['palettes']),
             'neutrals' => implode(', ', $config['neutrals']),
@@ -64,7 +64,7 @@ class UiDesignSystem
             'screen_name' => $screen->name,
             'screen_description' => (string) $screen->description,
             'description' => (string) $project->description,
-            'prd' => Str::limit((string) $project->prd_markdown, 2500),
+            'prd' => self::prdSummary($project->prd_markdown, 3500),
             'tables' => $project->dbSchemas
                 ->map(fn ($table) => '- ' . $table->table_name . ': ' . $table->columns->pluck('name')->implode(', '))
                 ->implode("\n") ?: '-',
@@ -81,6 +81,84 @@ class UiDesignSystem
             'font_display' => $typography['display'],
             'font_mono' => isset($typography['mono']) ? ', font-mono is ' . $typography['mono'] : '',
         ]);
+    }
+
+    /**
+     * The parts of the PRD that matter for screens, within $limit characters. The PRD follows a
+     * standard with 11 sections, so cutting it from the start would drop the features. Sections are
+     * picked by heading in this order: functional requirements/features, roles/users, flows, scope,
+     * summary, user stories; they are returned in document order. A PRD without such headings is cut.
+     */
+    public static function prdSummary(?string $prd, int $limit): string
+    {
+        $prd = trim((string) $prd);
+        if (mb_strlen($prd) <= $limit) {
+            return $prd;
+        }
+
+        // Split at level-2 headings when the PRD has them (### stays inside its section), else at any heading
+        $pattern = preg_match_all('/^##\s/m', $prd) >= 2 ? '/^(?=##\s)/m' : '/^(?=#{1,3}\s)/m';
+        $sections = [];
+        foreach (preg_split($pattern, $prd) ?: [] as $index => $text) {
+            $text = trim($text);
+            if ($text === '') {
+                continue;
+            }
+            $heading = preg_match('/^#{1,6}\s+(.+)$/m', $text, $matches) && str_starts_with($text, '#') ? mb_strtolower($matches[1]) : '';
+            $sections[] = ['text' => $text, 'rank' => self::prdRank($heading), 'title' => $index === 0 && str_starts_with($text, '# ')];
+        }
+
+        $chosen = [];
+        $left = $limit;
+        // The "# PRD — Title" line first, when it is short
+        foreach ($sections as $index => $section) {
+            if ($section['title'] && mb_strlen($section['text']) <= 200) {
+                $chosen[$index] = $section['text'];
+                $left -= mb_strlen($section['text']) + 2;
+            }
+        }
+
+        $candidates = array_filter($sections, fn ($section) => $section['rank'] > 0 && ! $section['title']);
+        uasort($candidates, fn ($a, $b) => $a['rank'] <=> $b['rank']);
+        foreach ($candidates as $index => $section) {
+            $length = mb_strlen($section['text']) + 2;
+            if ($length <= $left) {
+                $chosen[$index] = $section['text'];
+                $left -= $length;
+            } elseif ($left >= 300) {
+                // Too long for what is left: keep its start and stop
+                $chosen[$index] = Str::limit($section['text'], $left - 5);
+                break;
+            }
+        }
+
+        if ($candidates === []) {
+            return Str::limit($prd, $limit);
+        }
+
+        ksort($chosen);
+        $summary = implode("\n\n", $chosen);
+
+        return mb_strlen($summary) <= $limit ? $summary : Str::limit($summary, $limit);
+    }
+
+    /**
+     * Priority of a PRD section for the UI prompts by its (lowercase) heading; 0 = left out.
+     */
+    protected static function prdRank(string $heading): int
+    {
+        $story = (bool) preg_match('/stor(y|ies)|cerita pengguna/u', $heading);
+
+        return match (true) {
+            $heading === '' => 0,
+            preg_match('/fungsional|functional|fitur|feature/u', $heading) && ! preg_match('/non[\s-]*(fung|func)/u', $heading) => 1,
+            ! $story && (bool) preg_match('/peran|pengguna|role|user|aktor|actor|persona/u', $heading) => 2,
+            (bool) preg_match('/alur|flow|journey/u', $heading) => 3,
+            (bool) preg_match('/lingkup|scope|cakupan/u', $heading) => 4,
+            (bool) preg_match('/ringkasan|summary|overview|executive|ikhtisar/u', $heading) => 5,
+            $story => 6,
+            default => 0,
+        };
     }
 
     /**

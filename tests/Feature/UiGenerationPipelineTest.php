@@ -304,6 +304,49 @@ class UiGenerationPipelineTest extends TestCase
         $this->assertStringContainsString('bg-linear-to-r', $html);
     }
 
+    public function test_the_studio_keeps_its_alpine_state_when_the_page_rerenders(): void
+    {
+        // Livewire morphs the page after every action. If the text of the root x-data changed, Alpine would
+        // start a fresh state while the screen queue keeps running on the old one, and the page would say
+        // "layar belum dibuat / Lanjutkan" in the middle of a generation.
+        $this->scenario = self::scenarios()['food pre-order, mobile'][0];
+        $user = $this->newUserWithWorkspace();
+        $project = Project::create([
+            'user_id' => $user->id,
+            'workspace_id' => $user->current_workspace_id,
+            'title' => 'Kantin Lama',
+            'slug' => 'kantin-lama-' . Str::random(4),
+            'description' => 'Ide awal kantin.',
+            'prd_markdown' => "# PRD — Kantin Lama\n\n## Fitur Utama\n- Pesan makanan sebelum istirahat.",
+        ]);
+        $rootXData = fn (string $html) => preg_match('/\bx-data="([^"]*)"/', $html, $match) ? $match[1] : null;
+
+        $studio = Livewire::actingAs($user)->test(ProjectDetail::class, ['project' => $project]);
+        $html = $studio->html();
+        $before = $rootXData($html);
+        $this->assertNotNull($before);
+        // The whole object is inside the attribute (a double quote in it would cut the attribute short)
+        $this->assertStringEndsWith('}', trim($before));
+        $this->assertStringContainsString('data-tab="prd"', $html);
+        $this->assertStringContainsString('Sudah sesuai dengan idemu?', $html);
+        $this->assertStringContainsString('Coba aplikasimu sebelum dibangun', $html);
+
+        // Plan the screens, build one of them, then change the project through the chat (new title)
+        $started = $studio->call('startUi', 'mobile')->effects['returns'][0] ?? [];
+        $this->assertTrue($started['success'] ?? false, json_encode($started));
+        $studio->call('generateScreen', $started['screen_ids'][0]);
+        $changed = $studio->call('sendMessage', 'Ganti nama proyeknya')->effects['returns'][0] ?? [];
+        $this->assertTrue($changed['success'] ?? false, json_encode($changed));
+
+        $html = $studio->html();
+        $this->assertSame($before, $rootXData($html));
+        $this->assertStringContainsString('data-tab="ui"', $html);
+        $this->assertStringContainsString('data-selected="' . $started['screen_ids'][0] . '"', $html);
+        $this->assertStringContainsString('data-platform="mobile"', $html);
+        $this->assertStringContainsString('data-title="Kantin Kampus Pre-Order"', $html);
+        $this->assertStringContainsString('2 dari 3 layar belum dibuat', $html);
+    }
+
     protected function newUserWithWorkspace(): User
     {
         $user = User::factory()->create();

@@ -10,6 +10,19 @@ class Inbox extends Model
 {
     use HasFactory;
 
+    /**
+     * A question sent from the help popup. It belongs to the user who asked, is not listed in their inbox,
+     * and admins read it in /admin/support. invitation_status holds SUPPORT_OPEN or SUPPORT_ANSWERED.
+     */
+    public const TYPE_SUPPORT = 'support';
+
+    /** The team's answer: a normal unread inbox message for the user who asked. */
+    public const TYPE_SUPPORT_REPLY = 'support_reply';
+
+    public const SUPPORT_OPEN = 'open';
+
+    public const SUPPORT_ANSWERED = 'answered';
+
     protected $fillable = [
         'user_id',
         'type',

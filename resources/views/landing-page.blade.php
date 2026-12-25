@@ -302,12 +302,17 @@
             }
             @keyframes border-beam { to { transform: translate(-50%, -50%) rotate(360deg); } }
 
-            /* Chat card: bubbles pop in when a request is picked */
-            @keyframes chat-in {
-                from { opacity: 0; transform: translateY(8px); }
-                to { opacity: 1; transform: none; }
+            /* Cara pakai: blinking caret of the typed text, the Generate button press, items that appear */
+            @keyframes caret-blink {
+                50% { opacity: 0; }
             }
-            .chat-pop { animation: chat-in 0.35s ease both; }
+            .type-caret { animation: caret-blink 1s steps(1) infinite; }
+            @keyframes button-press {
+                50% { transform: scale(0.92); box-shadow: 0 0 0 6px rgba(130, 71, 229, 0.25); }
+            }
+            .is-pressed { animation: button-press 0.4s ease; }
+            [data-reveal-item] { transition: opacity 0.4s ease, translate 0.4s ease; }
+            [data-reveal-item].is-waiting { opacity: 0; translate: 0 6px; }
             @keyframes typing-dot {
                 0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
                 40% { opacity: 1; transform: translateY(-2px); }
@@ -316,22 +321,10 @@
             .typing-dot:nth-child(2) { animation-delay: 0.15s; }
             .typing-dot:nth-child(3) { animation-delay: 0.3s; }
 
-            /* Feature cards: soft light that follows the cursor (Luro MagicCard) */
-            .glow-card::before {
-                content: '';
-                position: absolute;
-                inset: 0;
-                border-radius: inherit;
-                pointer-events: none;
-                opacity: 0;
-                transition: opacity 0.3s ease;
-                background: radial-gradient(420px circle at var(--glow-x, 50%) var(--glow-y, 0%), rgba(130, 71, 229, 0.16), transparent 60%);
-            }
-            .glow-card:hover::before { opacity: 1; }
-
             @media (prefers-reduced-motion: reduce) {
                 .border-beam { display: none; }
-                .typing-dot, .chat-pop { animation: none; }
+                .typing-dot, .type-caret, .is-pressed { animation: none; }
+                [data-reveal-item] { transition: none; }
             }
             /* Hero: lines come in one after another */
             @keyframes hero-in {
@@ -369,6 +362,7 @@
                 .js [data-stagger] > * { opacity: 1; translate: none; transition: none; }
             }
         </style>
+        @include('partials.theme')
     </head>
     <body class="bg-[#050508] text-white min-h-screen font-body antialiased selection:bg-[#8247e5]/30 selection:text-white overflow-x-hidden">
         <a href="#konten" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[200] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-zinc-900">Langsung ke konten</a>
@@ -432,12 +426,13 @@
                     {{-- Pill that slides to the menu item of the section being read --}}
                     <span data-nav-indicator class="pointer-events-none absolute left-0 top-1/2 h-10 -translate-y-1/2 rounded-lg bg-white/[0.08] opacity-0 ring-1 ring-inset ring-white/10 transition-[transform,width,opacity] duration-300 ease-out motion-reduce:transition-none" aria-hidden="true"></span>
                     <a href="#studio" data-spy="studio" class="relative rounded-lg px-3.5 py-2 text-[15px] font-medium text-zinc-300 transition-colors hover:bg-white/5 hover:text-white data-active:text-white">Demo</a>
-                    <a href="#fitur" data-spy="fitur" class="relative rounded-lg px-3.5 py-2 text-[15px] font-medium text-zinc-300 transition-colors hover:bg-white/5 hover:text-white data-active:text-white">Fitur</a>
+                    <a href="#cara-pakai" data-spy="cara-pakai" class="relative rounded-lg px-3.5 py-2 text-[15px] font-medium text-zinc-300 transition-colors hover:bg-white/5 hover:text-white data-active:text-white">Cara pakai</a>
                     <a href="#harga" data-spy="harga" class="relative rounded-lg px-3.5 py-2 text-[15px] font-medium text-zinc-300 transition-colors hover:bg-white/5 hover:text-white data-active:text-white">Harga</a>
                 </nav>
 
                 <!-- Actions: Masuk (+ menu on phones) -->
                 <div class="flex shrink-0 items-center gap-2">
+                    <x-theme-toggle class="rounded-xl" />
                     <a href="{{ route('login') }}" class="inline-flex h-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-5 text-[15px] font-medium text-zinc-100 transition hover:border-white/20 hover:bg-white/10">
                         Masuk
                     </a>
@@ -452,7 +447,7 @@
             <div id="mobile-menu" class="mt-2 hidden max-h-[calc(100vh-6rem)] overflow-y-auto rounded-2xl border border-white/10 bg-[#0c0915]/95 p-2 shadow-2xl shadow-black/60 backdrop-blur-xl lg:hidden">
                 <nav class="flex flex-col" aria-label="Navigasi utama">
                     <a href="#studio" data-spy="studio" onclick="toggleMobileMenu(false)" class="rounded-xl px-4 py-3 text-base font-medium text-zinc-200 transition hover:bg-white/5 hover:text-white data-active:bg-white/[0.06] data-active:text-white">Demo</a>
-                    <a href="#fitur" data-spy="fitur" onclick="toggleMobileMenu(false)" class="rounded-xl px-4 py-3 text-base font-medium text-zinc-200 transition hover:bg-white/5 hover:text-white data-active:bg-white/[0.06] data-active:text-white">Fitur</a>
+                    <a href="#cara-pakai" data-spy="cara-pakai" onclick="toggleMobileMenu(false)" class="rounded-xl px-4 py-3 text-base font-medium text-zinc-200 transition hover:bg-white/5 hover:text-white data-active:bg-white/[0.06] data-active:text-white">Cara pakai</a>
                     <a href="#harga" data-spy="harga" onclick="toggleMobileMenu(false)" class="rounded-xl px-4 py-3 text-base font-medium text-zinc-200 transition hover:bg-white/5 hover:text-white data-active:bg-white/[0.06] data-active:text-white">Harga</a>
                 </nav>
             </div>
@@ -535,6 +530,13 @@
                             ['name' => 'Arthanta', 'logo' => 'assets/partners/arthanta.png', 'h' => 60],
                             ['name' => 'Sistem Informasi Amikom', 'logo' => 'assets/partners/sistem-informasi.png', 'h' => 36],
                         ];
+                        // Optional full-colour artwork next to a logo, named <name>-color.png.
+                        // When it is there, light mode shows it while the logo is hovered (theme.css).
+                        foreach ($partners as &$partner) {
+                            $colour = str_replace('.png', '-color.png', $partner['logo']);
+                            $partner['colour'] = is_file(public_path($colour)) ? $colour : null;
+                        }
+                        unset($partner);
                     @endphp
 
                     {{-- Screen readers get the names once; the moving strip repeats them and is hidden from them --}}
@@ -554,10 +556,13 @@
                                 <div class="flex shrink-0 items-center gap-16 pr-16 sm:gap-24 sm:pr-24 lg:gap-32 lg:pr-32" @if ($half) data-repeat @endif>
                                     @for ($round = 0; $round < 2; $round++)
                                         @foreach ($partners as $partner)
-                                            <img src="{{ asset($partner['logo']) }}" alt="" decoding="async" draggable="false"
-                                                 @if ($round) data-repeat @endif
-                                                 style="--h: {{ $partner['h'] }}px"
-                                                 class="h-[calc(var(--h)*0.8)] w-auto max-w-none shrink-0 select-none opacity-70 transition-opacity duration-300 hover:opacity-100 sm:h-(--h)">
+                                            <span class="partner-logo relative flex shrink-0" style="--h: {{ $partner['h'] }}px" @if ($round) data-repeat @endif>
+                                                @if ($partner['colour'])
+                                                    <img src="{{ asset($partner['colour']) }}" alt="" decoding="async" draggable="false" class="partner-colour absolute inset-0 h-full w-full select-none object-contain opacity-0 transition-opacity duration-300">
+                                                @endif
+                                                <img src="{{ asset($partner['logo']) }}" alt="" decoding="async" draggable="false"
+                                                     class="h-[calc(var(--h)*0.8)] w-auto max-w-none select-none opacity-70 transition-opacity duration-300 hover:opacity-100 sm:h-(--h)">
+                                            </span>
                                         @endforeach
                                     @endfor
                                 </div>
@@ -568,101 +573,118 @@
             </section>
 
             <!-- ======================================================== -->
-            <!-- 5. DI STUDIO: what you can do after generating (bento)   -->
+            <!-- 5. CARA PAKAI: generate, export one file, give it to a coding agent -->
             <!-- ======================================================== -->
-            <section id="fitur" class="py-20 sm:py-24 reveal-on-scroll">
+            {{-- Each step plays a small demo once when it scrolls into view (script "CARA PAKAI" below).
+                 The markup holds the final state, so without the script or with reduced motion it shows at once.
+                 Animated text is hidden from screen readers and repeated in an sr-only sentence. --}}
+            <section id="cara-pakai" class="py-20 sm:py-24 reveal-on-scroll" aria-labelledby="cara-pakai-title">
                 <div class="mx-auto max-w-6xl px-4 sm:px-6">
                     <div class="mx-auto mb-12 max-w-2xl text-center sm:mb-14">
-                        <span class="inline-flex rounded-full bg-[#8247e5]/20 px-4 py-1 text-sm font-medium"><span class="badge-shine">Di studio</span></span>
-                        <h2 class="font-heading mt-6 text-2xl font-semibold leading-snug tracking-tight text-white text-balance md:text-4xl lg:text-5xl">
-                            Setelah jadi, proyekmu tetap bisa berkembang
+                        <span class="inline-flex rounded-full bg-[#8247e5]/20 px-4 py-1 text-sm font-medium"><span class="badge-shine">Cara pakai</span></span>
+                        <h2 id="cara-pakai-title" class="font-heading mt-6 text-2xl font-semibold leading-snug tracking-tight text-white text-balance md:text-4xl lg:text-5xl">
+                            Sekali ekspor, coding agent langsung paham proyekmu
                         </h2>
                         <p class="font-body mt-4 text-base leading-relaxed text-zinc-400 text-pretty md:text-lg">
-                            Ubah lewat chat, bawa ke coding agent, dan ajak timmu ikut mengerjakan.
+                            Nggak perlu lagi nulis prompt panjang dan jelasin aplikasimu dari nol. Satu file dari ideora sudah berisi semua yang dibutuhkan coding agent.
                         </p>
                     </div>
 
                     @php
-                        // Example change requests (the same suggestions the studio shows)
-                        $chatDemos = [
-                            'google' => ['ask' => 'Tambah fitur login dengan Google', 'reply' => 'Sudah aku tambahkan login dengan Google. Alur masuk di PRD dan tabel users ikut diperbarui.', 'changes' => ['PRD', 'Database', 'Roadmap']],
-                            'postgres' => ['ask' => 'Ganti database ke PostgreSQL', 'reply' => 'Database sudah aku ganti ke PostgreSQL. Tech stack, tipe kolom, dan biaya hosting ikut disesuaikan.', 'changes' => ['Tech stack', 'Database', 'Biaya']],
-                            'payment' => ['ask' => 'Tambah fitur pembayaran online', 'reply' => 'Pembayaran online sudah masuk. Ada tabel payments baru dan langkah integrasinya di roadmap.', 'changes' => ['PRD', 'Database', 'Roadmap', 'Biaya']],
+                        // What the generation holds (the exported file has no UI design, so step 3 does not mention it)
+                        $buildItems = [['PRD', 'file'], ['Tampilan', 'monitor'], ['Database', 'database'], ['Roadmap', 'list-checks'], ['Biaya', 'wallet']];
+                        $agentCommand = 'Buatkan aplikasi sesuai kasir-umkm-ai-context.md';
+                        // Before / after, paired per topic so each row reads as one comparison
+                        $comparison = [
+                            ['topic' => 'Menjelaskan ide', 'without' => 'Jelasin ide yang sama berkali-kali', 'with' => 'Sekali kasih file, agent paham semuanya'],
+                            ['topic' => 'Konteks', 'without' => 'AI lupa konteks di tengah jalan', 'with' => 'Konteks tersimpan di file, dikerjakan urut per task'],
+                            ['topic' => 'Fitur & database', 'without' => 'Fitur dan database nggak nyambung', 'with' => 'PRD, database, dan task saling nyambung'],
+                            ['topic' => 'Kalau mau ubah', 'without' => 'Bolak-balik revisi, waktu dan token AI terbuang', 'with' => 'Chat di ideora, lalu ekspor ulang'],
                         ];
                     @endphp
 
-                    <div data-stagger class="grid gap-4 lg:grid-cols-2">
-
-                        <!-- Chat revisions: pick a request and watch the AI answer -->
-                        <article id="revisi" data-glow data-tilt="3" data-chat-demo class="glow-card relative flex scroll-mt-4 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#8247e5]/[0.06] p-6 sm:p-8 lg:row-span-2">
-                            <span class="flex h-10 w-10 items-center justify-center rounded-xl border border-[#8247e5]/30 bg-[#8247e5]/15 text-[#c4b5fd]"><x-dash.icon name="message" class="h-5 w-5" /></span>
-                            <h3 class="font-heading mt-5 text-xl font-semibold text-white">Ubah rencananya lewat chat</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">Minta perubahan pakai kalimat biasa. AI memperbarui PRD, tech stack, roadmap, skema database, dan biaya sekaligus. 10 token per perubahan, dan token kembali otomatis kalau gagal. Tampilannya bisa kamu buat ulang dari tab Tampilan.</p>
-
-                            <p class="mt-6 text-xs font-medium text-zinc-400">Coba pilih satu permintaan:</p>
-                            <div class="mt-2 flex flex-wrap gap-2" role="group" aria-label="Contoh permintaan perubahan">
-                                @foreach ($chatDemos as $chatKey => $chatDemo)
-                                    <button type="button" data-chat-ask="{{ $chatKey }}" aria-pressed="{{ $loop->first ? 'true' : 'false' }}"
-                                        class="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-300 transition hover:border-white/25 hover:text-white aria-pressed:border-[#8247e5]/60 aria-pressed:bg-[#8247e5]/20 aria-pressed:text-white">
-                                        {{ $chatDemo['ask'] }}
-                                    </button>
-                                @endforeach
-                            </div>
-
-                            <div class="mt-5 flex-1 space-y-3 rounded-2xl border border-white/10 bg-[#0b0814]/80 p-4" aria-live="polite">
-                                <div data-chat-user class="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-[#8247e5] px-4 py-2.5 text-sm text-white">{{ $chatDemos['google']['ask'] }}</div>
-                                <div class="relative min-h-[112px]">
-                                    <div data-chat-typing hidden class="absolute left-0 top-0 flex w-fit items-center gap-1 rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.04] px-4 py-3" aria-hidden="true">
-                                        <span class="typing-dot h-1.5 w-1.5 rounded-full bg-zinc-400"></span>
-                                        <span class="typing-dot h-1.5 w-1.5 rounded-full bg-zinc-400"></span>
-                                        <span class="typing-dot h-1.5 w-1.5 rounded-full bg-zinc-400"></span>
-                                    </div>
-                                    <div data-chat-answer class="w-fit max-w-[92%] rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm leading-relaxed text-zinc-200">
-                                        <span data-chat-reply>{{ $chatDemos['google']['reply'] }}</span>
-                                        <span data-chat-changes class="mt-2.5 flex flex-wrap gap-1.5">
-                                            @foreach ($chatDemos['google']['changes'] as $changed)
-                                                <span class="inline-flex items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300"><x-dash.icon name="refresh" class="h-3 w-3" /><span>{{ $changed }}</span></span>
-                                            @endforeach
-                                        </span>
-                                    </div>
+                    {{-- Three steps in one panel: stacked rows on phones, three columns split by a hairline from lg.
+                         Every demo box has the same height, so the step titles line up. --}}
+                    <ol data-stagger class="grid divide-y divide-white/[0.08] overflow-hidden rounded-2xl border border-white/[0.08] bg-[#100f1b] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+                        {{-- 1. Write the idea --}}
+                        <li data-how-step class="flex flex-col p-6 sm:p-8">
+                            <div class="flex h-48 flex-col justify-center gap-3 rounded-xl border border-white/[0.06] bg-black/25 p-4">
+                                <p class="sr-only">Contoh ide yang ditulis: Aplikasi kasir untuk UMKM.</p>
+                                <div class="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5" aria-hidden="true">
+                                    <span class="block text-[11px] text-zinc-400">Ide aplikasimu</span>
+                                    <span class="mt-1 flex h-5 items-center text-sm text-white"><span data-type data-speed="55">Aplikasi kasir untuk UMKM</span><span class="type-caret ml-0.5 inline-block h-4 w-px bg-[#c4b5fd]"></span></span>
                                 </div>
+                                <span data-press class="inline-flex h-8 items-center self-end rounded-lg bg-[#8247e5] px-3.5 text-xs font-semibold text-white" aria-hidden="true">Generate</span>
                             </div>
-                            <template data-chat-chip><span class="inline-flex items-center gap-1 rounded-md border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300"><x-dash.icon name="refresh" class="h-3 w-3" /><span data-chip-label></span></span></template>
-                        </article>
+                            <span class="mt-7 text-xs font-medium text-[#c4b5fd]">Langkah 1</span>
+                            <h3 class="font-heading mt-1.5 text-lg font-semibold text-white">Tulis idemu</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400 text-pretty">Satu kalimat juga cukup, misalnya “aplikasi kasir untuk UMKM”.</p>
+                        </li>
 
-                        <!-- Context file for coding agents -->
-                        <article id="ekspor" data-glow data-tilt="6" class="glow-card relative scroll-mt-4 overflow-hidden rounded-2xl border border-white/10 bg-[#8247e5]/[0.06] p-6 sm:p-8">
-                            <div class="flex items-center gap-3 rounded-xl border border-white/10 bg-[#0f0c1a] p-3">
-                                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#8247e5]/15 text-[#c4b5fd]"><x-dash.icon name="file" class="h-5 w-5" /></span>
-                                <span class="min-w-0">
-                                    <span class="block truncate font-mono text-xs text-zinc-200">kasir-umkm-ai-context.md</span>
-                                    <span class="mt-1 flex gap-1.5" aria-hidden="true">
-                                        <span class="inline-flex items-center gap-1 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-zinc-400"><x-dash.icon name="download" class="h-3 w-3" />Unduh .md</span>
-                                        <span class="inline-flex items-center gap-1 rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-zinc-400"><x-dash.icon name="link" class="h-3 w-3" />Link publik</span>
-                                    </span>
-                                </span>
-                            </div>
-                            <h3 class="font-heading mt-6 text-lg font-semibold text-white">Satu file untuk coding agent</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-zinc-400 text-pretty">Rencana proyekmu, dari PRD sampai estimasi biaya, terkumpul dalam satu file Markdown. Unduh untuk Cursor atau Claude Code, atau bagikan lewat link publik.</p>
-                        </article>
-
-                        <!-- Workspaces -->
-                        <article id="tim" data-glow data-tilt="6" class="glow-card relative scroll-mt-4 overflow-hidden rounded-2xl border border-white/10 bg-[#8247e5]/[0.06] p-6 sm:p-8">
-                            <div class="flex items-center justify-between gap-3">
-                                <div class="flex -space-x-2" aria-hidden="true">
-                                    @foreach ([['RA', 'bg-[#8247e5]/30 text-violet-200'], ['DN', 'bg-sky-500/20 text-sky-200'], ['MS', 'bg-emerald-500/20 text-emerald-200']] as [$initials, $avatarClass])
-                                        <span class="flex h-9 w-9 items-center justify-center rounded-full border-2 border-[#0b0814] text-[11px] font-semibold {{ $avatarClass }}">{{ $initials }}</span>
+                        {{-- 2. ideora builds the plan --}}
+                        <li data-how-step data-gap="420" class="flex flex-col p-6 sm:p-8">
+                            <div class="flex h-48 flex-col rounded-xl border border-white/[0.06] bg-black/25 p-4">
+                                <p class="sr-only">Hasilnya: PRD, tampilan, database, roadmap, dan biaya.</p>
+                                <p class="flex items-center justify-between gap-2 text-[11px] text-zinc-400" aria-hidden="true">
+                                    <span>Kasir UMKM</span>
+                                    <span data-hide-when-done hidden class="flex items-center gap-1">Menyusun <span class="flex gap-0.5"><span class="typing-dot h-1 w-1 rounded-full bg-zinc-400"></span><span class="typing-dot h-1 w-1 rounded-full bg-zinc-400"></span><span class="typing-dot h-1 w-1 rounded-full bg-zinc-400"></span></span></span>
+                                    <span data-show-when-done class="text-emerald-300">Siap</span>
+                                </p>
+                                <ul class="mt-2.5 flex flex-col" aria-hidden="true">
+                                    @foreach ($buildItems as [$label, $icon])
+                                        <li data-reveal-item class="flex h-6 items-center gap-2.5 text-[13px] text-zinc-200">
+                                            <x-dash.icon :name="$icon" class="h-3.5 w-3.5 shrink-0 text-zinc-500" />
+                                            {{ $label }}
+                                            <x-dash.icon name="check" class="ml-auto h-3.5 w-3.5 shrink-0 text-emerald-300" stroke="2.5" />
+                                        </li>
                                     @endforeach
-                                    <span class="flex h-9 w-9 items-center justify-center rounded-full border-2 border-dashed border-white/20 text-zinc-400"><x-dash.icon name="plus" class="h-4 w-4" /></span>
-                                </div>
-                                <span class="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-zinc-300">
-                                    <img src="{{ asset('assets/icon-images/emerald-icon.png') }}" alt="" class="h-3.5 w-3.5 object-contain">
-                                    120 token
-                                </span>
+                                </ul>
                             </div>
-                            <h3 class="font-heading mt-6 text-lg font-semibold text-white">Kerja bareng tim</h3>
-                            <p class="mt-2 text-sm leading-relaxed text-zinc-400">Buat workspace, undang rekan yang sudah punya akun ideora pakai alamat emailnya, lalu kerjakan proyek bareng. Tiap workspace punya saldo token sendiri.</p>
-                        </article>
+                            <span class="mt-7 text-xs font-medium text-[#c4b5fd]">Langkah 2</span>
+                            <h3 class="font-heading mt-1.5 text-lg font-semibold text-white">ideora menyusun semuanya</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400 text-pretty">PRD standar, rancangan tampilan, tech stack, database, roadmap per task, sampai estimasi biaya.</p>
+                        </li>
+
+                        {{-- 3. Export and give it to a coding agent (a generic terminal, not a real product) --}}
+                        <li id="ekspor" data-how-step data-gap="650" class="flex scroll-mt-24 flex-col p-6 sm:p-8">
+                            <div class="flex h-48 flex-col overflow-hidden rounded-xl border border-white/[0.06] bg-black/40">
+                                <p class="shrink-0 border-b border-white/[0.06] px-3 py-2 font-mono text-[11px] text-zinc-400" aria-hidden="true">~/kasir-umkm</p>
+                                <p class="sr-only">Contoh: kamu menulis “{{ $agentCommand }}”. Agent membaca PRD, membuat tabel database, lalu lanjut membuat halaman kasir.</p>
+                                <div class="flex flex-col gap-1.5 p-3 font-mono text-xs leading-relaxed" aria-hidden="true">
+                                    <p class="break-words text-zinc-100"><span class="text-[#c4b5fd]">&gt;</span> <span data-type data-speed="38">{{ $agentCommand }}</span></p>
+                                    <p data-reveal-item class="text-emerald-300">✓ Membaca PRD</p>
+                                    <p data-reveal-item class="text-emerald-300">✓ Membuat tabel database</p>
+                                    <p data-reveal-item class="flex items-center gap-1.5 text-zinc-300">Membuat halaman kasir <span class="flex gap-0.5"><span class="typing-dot h-1 w-1 rounded-full bg-zinc-400"></span><span class="typing-dot h-1 w-1 rounded-full bg-zinc-400"></span><span class="typing-dot h-1 w-1 rounded-full bg-zinc-400"></span></span></p>
+                                </div>
+                            </div>
+                            <span class="mt-7 text-xs font-medium text-[#c4b5fd]">Langkah 3</span>
+                            <h3 class="font-heading mt-1.5 text-lg font-semibold text-white">Ekspor dan kasih ke coding agent</h3>
+                            <p class="mt-2 text-sm leading-relaxed text-zinc-400 text-pretty">Unduh satu file .md, taruh di folder proyek, lalu minta agent mulai bekerja. Agent langsung tahu harus bikin apa dan urutannya.</p>
+                        </li>
+                    </ol>
+
+                    {{-- Before / after: one row per topic. Every cell carries its own padding and the same line height,
+                         so first lines align across a row, and from sm the tinted "Pakai ideora" cells stack into one column.
+                         On phones the topic sits above its two answers. Column heads are visual only; each cell repeats
+                         its column for screen readers. --}}
+                    <div id="bedanya" class="mt-20 scroll-mt-24 sm:mt-24">
+                        <h3 class="font-heading text-center text-xl font-semibold text-white sm:text-2xl">Bedanya langsung kerasa</h3>
+                        <div class="mx-auto mt-8 max-w-5xl overflow-hidden rounded-2xl border border-white/[0.08] bg-[#100f1b]">
+                            <div class="grid grid-cols-2 text-sm/6 font-medium sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)]" aria-hidden="true">
+                                <span class="hidden sm:block"></span>
+                                <span class="px-4 py-4 text-zinc-400 sm:px-6">Tanpa rencana</span>
+                                <span class="px-4 py-4 font-semibold text-[#c4b5fd] sm:bg-[#8247e5]/[0.08] sm:px-6">Pakai ideora</span>
+                            </div>
+                            <ul>
+                                @foreach ($comparison as $row)
+                                    <li class="grid grid-cols-2 border-t border-white/[0.06] sm:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)]">
+                                        <h4 class="col-span-2 px-4 pt-4 text-xs/5 font-medium text-zinc-400 sm:col-span-1 sm:px-6 sm:py-4 sm:text-sm/6 sm:text-zinc-300">{{ $row['topic'] }}</h4>
+                                        <p class="px-4 pb-4 pt-1 text-sm/6 text-zinc-400 sm:px-6 sm:pt-4"><span class="sr-only">Tanpa rencana: </span>{{ $row['without'] }}</p>
+                                        <p class="px-4 pb-4 pt-1 text-sm/6 text-white sm:bg-[#8247e5]/[0.08] sm:px-6 sm:pt-4"><span class="sr-only">Pakai ideora: </span>{{ $row['with'] }}</p>
+                                    </li>
+                                @endforeach
+                            </ul>
+                        </div>
                     </div>
                 </div>
             </section>
@@ -757,8 +779,8 @@
 
             @php
                 $footerColumns = [
-                    'Produk' => [['#studio', 'Demo'], ['#fitur', 'Fitur'], ['#harga', 'Harga']],
-                    'Fitur' => [['#revisi', 'Revisi lewat chat'], ['#ekspor', 'File untuk coding agent'], ['#tim', 'Kerja bareng tim']],
+                    'Produk' => [['#studio', 'Demo'], ['#cara-pakai', 'Cara pakai'], ['#harga', 'Harga']],
+                    'Fitur' => [['#bedanya', 'Revisi lewat chat'], ['#ekspor', 'File untuk coding agent'], ['#cara-pakai', 'Kerja bareng tim']],
                     'Akun' => [[route('login'), 'Masuk'], [route('register'), 'Daftar gratis'], [route('password.request'), 'Lupa password']],
                 ];
             @endphp
@@ -907,7 +929,7 @@
             // NAVBAR: the menu item of the section being read lights up (a pill slides along on desktop)
             // ========================================================
             (function () {
-                const sections = [['studio', '#studio'], ['fitur', '#fitur'], ['harga', '#harga'], [null, '[data-spy-end]']]
+                const sections = [['studio', '#studio'], ['cara-pakai', '#cara-pakai'], ['harga', '#harga'], [null, '[data-spy-end]']]
                     .map(([key, selector]) => ({ key, el: document.querySelector(selector) }))
                     .filter((section) => section.el);
                 const nav = document.querySelector('[data-scrollspy-nav]');
@@ -959,76 +981,61 @@
 
 
             // ========================================================
-            // CHAT DEMO: pick a change request, the AI "answers" with what it updated
+            // CARA PAKAI: each step plays its mini demo once when it scrolls into view
+            // (typed text, then items that appear one by one). The markup holds the final state:
+            // without IntersectionObserver or with reduced motion nothing is hidden.
             // ========================================================
             (function () {
-                const demo = document.querySelector('[data-chat-demo]');
-                if (!demo) return;
-                const demos = @js($chatDemos);
-                const user = demo.querySelector('[data-chat-user]');
-                const typing = demo.querySelector('[data-chat-typing]');
-                const answer = demo.querySelector('[data-chat-answer]');
-                const reply = demo.querySelector('[data-chat-reply]');
-                const changes = demo.querySelector('[data-chat-changes]');
-                const chipTemplate = demo.querySelector('template[data-chat-chip]');
-                let timer = null;
-
-                const pop = (el) => {
-                    el.classList.remove('chat-pop');
-                    void el.offsetWidth;
-                    el.classList.add('chat-pop');
+                const steps = Array.from(document.querySelectorAll('[data-how-step]'));
+                if (!steps.length || reduceMotion || !('IntersectionObserver' in window)) return;
+                const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+                const setDone = (step, done) => {
+                    step.querySelectorAll('[data-show-when-done]').forEach((el) => { el.hidden = !done; });
+                    step.querySelectorAll('[data-hide-when-done]').forEach((el) => { el.hidden = done; });
                 };
 
-                const play = (key) => {
-                    const item = demos[key];
-                    if (!item) return;
-                    demo.querySelectorAll('[data-chat-ask]').forEach((button) => button.setAttribute('aria-pressed', button.dataset.chatAsk === key ? 'true' : 'false'));
-                    clearTimeout(timer);
-                    user.textContent = item.ask;
-                    pop(user);
-                    answer.style.visibility = 'hidden';
-
-                    const showAnswer = () => {
-                        typing.hidden = true;
-                        reply.textContent = item.reply;
-                        changes.replaceChildren(...item.changes.map((label) => {
-                            const chip = chipTemplate.content.firstElementChild.cloneNode(true);
-                            chip.querySelector('[data-chip-label]').textContent = label;
-                            return chip;
-                        }));
-                        answer.style.visibility = '';
-                        pop(answer);
-                    };
-
-                    if (reduceMotion) {
-                        showAnswer();
-                        return;
+                const play = async (step) => {
+                    const typed = step.querySelector('[data-type]');
+                    if (typed) {
+                        const chars = Array.from(typed.dataset.full || '');
+                        await wait(300);
+                        for (let i = 1; i <= chars.length; i++) {
+                            typed.textContent = chars.slice(0, i).join('');
+                            await wait(Number(typed.dataset.speed) || 45);
+                        }
                     }
-                    typing.hidden = false;
-                    timer = setTimeout(showAnswer, 1100);
+                    const press = step.querySelector('[data-press]');
+                    if (press) {
+                        await wait(250);
+                        press.classList.add('is-pressed');
+                    }
+                    for (const item of step.querySelectorAll('[data-reveal-item]')) {
+                        await wait(Number(step.dataset.gap) || 450);
+                        item.classList.remove('is-waiting');
+                    }
+                    setDone(step, true);
                 };
 
-                demo.querySelectorAll('[data-chat-ask]').forEach((button) => button.addEventListener('click', () => play(button.dataset.chatAsk)));
-
-                // Play the first request once, when the card scrolls into view
-                new IntersectionObserver((entries, observer) => {
-                    if (entries.some((entry) => entry.isIntersecting)) {
-                        play(Object.keys(demos)[0]);
-                        observer.disconnect();
+                // Start state: empty text, items waiting
+                steps.forEach((step) => {
+                    const typed = step.querySelector('[data-type]');
+                    if (typed) {
+                        typed.dataset.full = typed.textContent;
+                        typed.textContent = '';
                     }
-                }, { threshold: 0.4 }).observe(demo);
-            })();
-
-            // ========================================================
-            // FEATURE CARDS: soft light that follows the cursor
-            // ========================================================
-            document.querySelectorAll('[data-glow]').forEach((card) => {
-                card.addEventListener('pointermove', (event) => {
-                    const rect = card.getBoundingClientRect();
-                    card.style.setProperty('--glow-x', `${event.clientX - rect.left}px`);
-                    card.style.setProperty('--glow-y', `${event.clientY - rect.top}px`);
+                    step.querySelectorAll('[data-reveal-item]').forEach((item) => item.classList.add('is-waiting'));
+                    setDone(step, false);
                 });
-            });
+
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (!entry.isIntersecting) return;
+                        observer.unobserve(entry.target);
+                        play(entry.target);
+                    });
+                }, { threshold: 0.5 });
+                steps.forEach((step) => observer.observe(step));
+            })();
 
             // ========================================================
             // CARDS: 3D tilt that follows the cursor, plus a small lift (mouse only)

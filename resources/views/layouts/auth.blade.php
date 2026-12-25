@@ -158,11 +158,17 @@
                 .auth-fade { animation: none; }
             }
         </style>
+        @include('partials.theme')
     </head>
     <body class="auth-page min-h-dvh overflow-x-hidden bg-[#050508] text-white antialiased">
         <div class="relative isolate">
             <div class="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden="true">
                 <div class="absolute left-1/2 top-[-14rem] h-[30rem] w-[64rem] max-w-none -translate-x-1/2 rounded-full bg-[#8247e5]/15 blur-[140px]"></div>
+            </div>
+
+            {{-- Dark / light switch in the page corner, outside the card (phones have it in the card's top row) --}}
+            <div class="absolute right-4 top-4 z-10 max-sm:hidden">
+                <x-theme-toggle class="border border-white/10 bg-white/[0.03] hover:border-white/20" />
             </div>
 
             <main class="flex min-h-dvh flex-col items-center justify-center px-4 py-4 sm:px-6 sm:py-6">

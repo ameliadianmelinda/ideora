@@ -8,7 +8,10 @@
         ['route' => 'admin.users', 'label' => 'Pengguna', 'icon' => 'users'],
         ['route' => 'admin.workspaces', 'label' => 'Workspace', 'icon' => 'layers'],
         ['route' => 'admin.projects', 'label' => 'Proyek', 'icon' => 'folder'],
+        ['route' => 'admin.support', 'label' => 'Pesan bantuan', 'icon' => 'mail'],
     ];
+    // Help center questions that still wait for an answer
+    $openQuestions = \App\Models\Inbox::where('type', \App\Models\Inbox::TYPE_SUPPORT)->where('invitation_status', \App\Models\Inbox::SUPPORT_OPEN)->count();
     $accountActive = request()->routeIs('admin.account');
 
     // Same navigation styles as the dashboard sidebar (complete Tailwind class names)
@@ -23,7 +26,7 @@
     $pillOff = 'text-zinc-400 hover:bg-white/[0.04] hover:text-white';
 @endphp
 <!DOCTYPE html>
-<html lang="id" class="scroll-smooth bg-zinc-950 [color-scheme:dark]">
+<html lang="id" class="scroll-smooth bg-zinc-950 [color-scheme:dark] md:scroll-pt-14">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,6 +42,7 @@
         <link rel="icon" type="image/png" href="{{ asset('assets/icon-images/ideora-icon.png') }}">
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @include('partials.theme')
     </head>
     <body class="lp-body min-h-dvh bg-zinc-950 text-white antialiased">
         {{-- Turns on the lp-reveal styles and count-up numbers (motion.js) --}}
@@ -65,6 +69,9 @@
                                     @if ($isActive)<span class="{{ $navIndicator }}" aria-hidden="true"></span>@endif
                                     <x-dash.icon :name="$link['icon']" :class="$isActive ? $navIconOn : $navIconOff" />
                                     <span class="min-w-0 flex-1 truncate">{{ $link['label'] }}</span>
+                                    @if ($link['route'] === 'admin.support' && $openQuestions > 0)
+                                        <x-dash.badge variant="amber">{{ $openQuestions }}</x-dash.badge>
+                                    @endif
                                 </a>
                             </li>
                         @endforeach
@@ -93,6 +100,11 @@
 
             {{-- ================= MAIN COLUMN ================= --}}
             <div class="flex min-w-0 flex-1 flex-col">
+                {{-- From md: the same top bar as the dashboard, with the theme toggle in the top right corner --}}
+                <header class="sticky top-0 z-30 hidden h-14 shrink-0 items-center justify-end border-b border-white/[0.06] bg-zinc-950 px-5 md:flex">
+                    <x-theme-toggle class="md:h-9 md:w-9" />
+                </header>
+
                 {{-- Phones: brand bar and a scrollable menu row instead of the sidebar --}}
                 <header class="sticky top-0 z-30 border-b border-white/[0.06] bg-zinc-950/95 backdrop-blur md:hidden">
                     <div class="flex h-14 items-center justify-between gap-2 px-4">
@@ -100,6 +112,7 @@
                             <img src="{{ asset('assets/icon-images/ideora.png') }}" alt="ideora" class="-my-5 -ml-6 -mr-8 h-[76px] w-auto max-w-none">
                             <x-dash.badge variant="violet">Admin</x-dash.badge>
                         </a>
+                        <x-theme-toggle class="ml-auto h-9 w-9" />
                         <button type="submit" form="admin-logout-form" class="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-zinc-400 transition hover:bg-red-500/10 hover:text-red-300">
                             <x-dash.icon name="logout" class="h-4 w-4" />
                             Keluar
@@ -111,6 +124,9 @@
                             <a href="{{ route($link['route']) }}" @if ($isActive) aria-current="page" @endif class="{{ $pill }} {{ $isActive ? $pillOn : $pillOff }}">
                                 <x-dash.icon :name="$link['icon']" class="h-3.5 w-3.5 shrink-0" />
                                 {{ $link['label'] }}
+                                @if ($link['route'] === 'admin.support' && $openQuestions > 0)
+                                    <x-dash.badge variant="amber">{{ $openQuestions }}</x-dash.badge>
+                                @endif
                             </a>
                         @endforeach
                         <a href="{{ route('admin.account') }}" @if ($accountActive) aria-current="page" @endif class="{{ $pill }} {{ $accountActive ? $pillOn : $pillOff }}">

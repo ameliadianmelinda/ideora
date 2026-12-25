@@ -47,7 +47,7 @@ class ProjectStudio
      */
     public static function seedConversation(Project $project, ?string $idea = null, ?int $userId = null): void
     {
-        $project->loadMissing(['techStacks', 'roadmaps', 'dbSchemas']);
+        $project->loadMissing(['techStacks', 'milestones', 'roadmaps', 'dbSchemas']);
 
         if (trim((string) $idea) !== '') {
             $project->messages()->create([
@@ -70,11 +70,75 @@ class ProjectStudio
 
     public static function summary(Project $project): string
     {
+        // Work plans with milestones count tasks; older projects keep "langkah roadmap"
+        $roadmap = $project->milestones->isNotEmpty()
+            ? $project->roadmaps->count() . ' task roadmap dalam ' . $project->milestones->count() . ' milestone'
+            : $project->roadmaps->count() . ' langkah roadmap';
+
         return "Proyek \"{$project->title}\" sudah siap! Aku sudah menyusun PRD, "
             . $project->techStacks->count() . ' teknologi, '
             . $project->dbSchemas->count() . ' tabel database, dan '
-            . $project->roadmaps->count() . " langkah roadmap. Hasilnya sudah bisa kamu cek.\n\n"
-            . 'Mau ada yang diubah? Ketik saja di bawah, misalnya "tambah fitur login Google".';
+            . $roadmap . ". Hasilnya sudah bisa kamu cek.\n\n"
+            . 'Mau ada yang diubah? Ketik saja di bawah, atau pilih salah satu ide perubahan di atas kolom chat.';
+    }
+
+    // ------------------------------------------------------------------
+    // Chat suggestions
+    // ------------------------------------------------------------------
+
+    /** Shown when a project has no ideas of its own yet (projects made before the AI wrote them). */
+    public const GENERAL_SUGGESTIONS = [
+        'Sederhanakan MVP biar bisa rilis lebih cepat',
+        'Cari opsi hosting dan layanan yang lebih hemat',
+        'Pecah task di roadmap jadi lebih kecil',
+    ];
+
+    /**
+     * The change ideas shown above the chat input: the project's own (written by the AI) or the general ones.
+     *
+     * @return array<int, string>
+     */
+    public static function chatSuggestions(Project $project): array
+    {
+        return self::cleanSuggestions($project->chat_suggestions) ?: self::GENERAL_SUGGESTIONS;
+    }
+
+    /**
+     * Clean up the "next_suggestions" of an AI answer: plain one-line requests the user can send as-is,
+     * without list markers, quotes or a final period. At most 3, no duplicates, overly long ones dropped.
+     *
+     * @return array<int, string>
+     */
+    public static function cleanSuggestions(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = preg_split('/\R/u', $raw) ?: [];
+        }
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($raw as $item) {
+            if (! is_string($item)) {
+                continue;
+            }
+            $text = preg_replace('/\s+/u', ' ', $item) ?? '';
+            $text = preg_replace('/^\s*(?:[-*•]|\d+[.)])\s*/u', '', $text) ?? '';
+            $text = trim($text, " \t\"'“”‘’");
+            $text = rtrim($text, '.!; ');
+            $length = mb_strlen($text);
+            if ($length < 6 || $length > 90) {
+                continue;
+            }
+            $text = mb_strtoupper(mb_substr($text, 0, 1)) . mb_substr($text, 1);
+            $clean[mb_strtolower($text)] ??= $text;
+            if (count($clean) === 3) {
+                break;
+            }
+        }
+
+        return array_values($clean);
     }
 
     public static function offerUi(Project $project): void
