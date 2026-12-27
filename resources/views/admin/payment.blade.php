@@ -16,11 +16,7 @@
             'Dibuat' => $time($payment->created_at),
             'Batas waktu' => $time($payment->expires_at),
             'Dibayar' => $result === 'success' ? $time($payment->paid_at) : null,
-            'Alasan gagal' => match (true) {
-                $result !== 'failed' => null,
-                ! $payment->qr_url => 'Kode QR tidak berhasil dibuat',
-                default => 'Tidak dibayar sampai batas waktu habis',
-            },
+            'Alasan gagal' => $payment->failReason(),
         ]);
     @endphp
 

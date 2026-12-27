@@ -46,6 +46,16 @@ class Payment extends Model
         };
     }
 
+    // Penjelasan untuk pembayaran yang gagal, kosong untuk yang lain.
+    public function failReason(): ?string
+    {
+        return match (true) {
+            $this->result() !== 'failed' => null,
+            ! $this->qr_url => 'Kode QR tidak berhasil dibuat',
+            default => 'Tidak dibayar sampai batas waktu habis',
+        };
+    }
+
     // Aturan yang sama dengan result(), untuk menyaring daftar.
     public function scopeWithResult(Builder $query, string $result): void
     {

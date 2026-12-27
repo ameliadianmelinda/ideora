@@ -587,4 +587,39 @@ class PaymentTest extends TestCase
                 ->assertSeeInOrder([$package['name'], 'Rp ' . number_format($package['price'], 0, ',', '.'), ' ' . $package['tokens'] . ' token']); // The space: 50 is also in 150
         }
     }
+
+    public function test_the_analytics_page_lists_only_the_payments_of_the_user(): void
+    {
+        $user = $this->member();
+        $this->actingAs($user)->get('/dashboard/analytics')->assertOk()->assertSee('Belum ada pembayaran');
+
+        $paid = $this->buy($user);
+        $paid->markAsPaid();
+        $waiting = $this->buy($user);
+
+        // Another member buys for the same workspace
+        $other = $this->member('siti@ideora.test');
+        $other->workspaces()->attach($user->current_workspace_id, ['role' => 'member']);
+        $other->forceFill(['current_workspace_id' => $user->current_workspace_id])->save();
+        $foreign = $this->buy($other->fresh());
+
+        $this->actingAs($user)->get('/dashboard/analytics')->assertOk()
+            ->assertSee('id="payment-search"', false)
+            ->assertSee($paid->order_id)->assertSee($waiting->order_id)->assertDontSee($foreign->order_id);
+    }
+
+    public function test_top_ups_from_before_qris_are_in_the_payment_history_once(): void
+    {
+        $user = $this->member();
+        $old = WorkspaceTransaction::create(['workspace_id' => $user->current_workspace_id, 'user_id' => $user->id, 'type' => 'top_up', 'amount' => 150, 'price' => 49000, 'description' => 'Top Up: Paket Populer (+150 Token)']);
+        $this->travel(14)->days();
+        $paid = $this->buy($user);
+        $paid->markAsPaid();
+
+        $html = $this->actingAs($user->fresh())->get('/dashboard/analytics')->assertOk()->assertSee('Simulasi (sebelum ada QRIS)')->assertSee($paid->order_id)->getContent();
+
+        // The paid QRIS payment also has a transaction, which must not show up as a second payment
+        $this->assertSame(1, substr_count($html, 'lama-'));
+        $this->assertStringContainsString('lama-' . $old->id, $html);
+    }
 }
