@@ -73,14 +73,15 @@ Sistem Ideora memiliki 9 modul fitur utama yang saling terintegrasi secara dinam
 - **Deskripsi**: Pengguna dapat menghapus proyek yang sudah tidak digunakan lagi melalui tombol "Hapus Project" di halaman detail.
 - **Keamanan**: Untuk menghindari klik yang tidak disengaja, fitur ini dilengkapi dengan **Modal Konfirmasi Bahaya** bertema gelap dan border merah. Ketika dihapus, sistem akan menghapus seluruh data relasional terkait proyek tersebut secara berantai (_cascade_) di database.
 
-#### F. Sistem Token SaaS & Simulasi Pembayaran QRIS (Doku)
+#### F. Sistem Token SaaS & Pembayaran QRIS (Midtrans Sandbox)
 
-- **Deskripsi**: Setiap aktivitas pembuatan dan pembaruan proyek berbasis AI memotong saldo token workspace (10 token per aktivitas).
-- **Simulasi Pembayaran**:
-    - Ketika token habis, pengguna dapat melakukan isi ulang melalui halaman _Pricing_.
-    - Halaman ini menampilkan simulasi pembayaran QRIS menggunakan kode QR fiktif interaktif.
-    - Dilengkapi tombol unduh gambar QRIS ke penyimpanan lokal pengguna.
-    - **Efek Lunas**: Begitu pembayaran disimulasikan sukses, gambar QRIS akan memudar digantikan animasi centang hijau memantul (_bouncing checkmark_) dan stempel label "Lunas" di atasnya.
+- **Deskripsi**: Aktivitas berbasis AI memotong saldo token workspace: 10 token untuk membuat proyek baru dan 10 token untuk setiap perubahan lewat chat.
+- **Pembayaran QRIS**:
+    - Ketika token habis, pengguna dapat melakukan isi ulang melalui halaman _Token & harga_.
+    - Kode QRIS dibuat oleh Midtrans dalam mode uji coba (_sandbox_), sehingga tidak ada uang sungguhan yang berpindah. Pembayaran dilakukan melalui simulator resmi Midtrans.
+    - Halaman pembayaran menampilkan ringkasan pesanan, kode QRIS, dan hitung mundur 15 menit. Jika waktunya habis, pengguna dapat membuat kode QR baru.
+    - **Efek Lunas**: Status pembayaran diperiksa otomatis ke Midtrans. Begitu lunas, token langsung masuk ke workspace, halaman berubah menjadi bukti pembayaran, dan pengguna menerima pesan di Inbox.
+- **Panel Admin**: Menu _Pembayaran_ menampilkan status setiap transaksi (Berhasil, Menunggu, atau Gagal) beserta detailnya, sedangkan menu _Kelola token_ menampilkan saldo token dan riwayat transaksinya.
 
 #### G. Halaman Analytics & Radar Teknologi
 
@@ -152,7 +153,7 @@ Untuk memberikan gambaran operasional sistem, berikut adalah penjelasan alur dan
 #### G. Halaman Pembelian & Pricing (Pricing Page)
 
 - **Fungsi**: Halaman pembelian token koin untuk menambah kuota kuota pembuatan proyek AI.
-- **Tampilan**: Grid pilihan paket token dengan tombol beli interaktif. Menghubungkan langsung ke simulasi checkout pembayaran QRIS dengan deteksi lunas otomatis beranimasi centang hijau memantul.
+- **Tampilan**: Grid pilihan paket token dengan tombol beli interaktif. Setelah paket dipilih, pengguna diarahkan ke halaman pembayaran QRIS (Midtrans Sandbox) yang mendeteksi status lunas secara otomatis.
 
 #### H. Halaman Inbox & Notifikasi (Inbox Page)
 

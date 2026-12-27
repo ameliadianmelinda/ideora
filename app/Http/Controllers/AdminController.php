@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Inbox;
+use App\Models\Payment;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
@@ -13,79 +14,108 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Admin panel (/admin): read-only monitoring of users, workspaces, projects and payments.
+ * Admin panel (/admin): users, workspaces, projects, payments (Rupiah) and tokens. Token information is only on the tokens page.
  * Routes are guarded by EnsureUserIsAdmin. Admin accounts themselves are left out of every list.
  */
 class AdminController extends Controller
 {
     protected const PER_PAGE = 20;
 
-    /** Transaction types that spend tokens (refunds give them back). */
-    protected const USAGE_TYPES = ['generation', 'modification', 'ui_generation', 'refund'];
-
-    /** Period filter of the payments page: query value => days. */
+    /** Period filter of the payments and tokens pages: query value => days. */
     public const PERIODS = ['7' => 7, '30' => 30, '90' => 90];
 
     public function overview()
     {
         $weekAgo = now()->subDays(7);
-        $payments = WorkspaceTransaction::where('type', 'top_up');
+        $paid = Payment::withResult('success');
         $customers = User::where('role', User::ROLE_USER);
 
         $stats = [
-            'revenue_total' => (int) (clone $payments)->sum('price'),
-            'revenue_month' => (int) (clone $payments)->where('created_at', '>=', now()->startOfMonth())->sum('price'),
-            'payments_month' => (clone $payments)->where('created_at', '>=', now()->startOfMonth())->count(),
+            'revenue_total' => (int) (clone $paid)->sum('amount'),
+            'revenue_month' => (int) (clone $paid)->where('paid_at', '>=', now()->startOfMonth())->sum('amount'),
+            'payments_month' => (clone $paid)->where('paid_at', '>=', now()->startOfMonth())->count(),
             'users' => (clone $customers)->count(),
             'users_week' => (clone $customers)->where('created_at', '>=', $weekAgo)->count(),
             'projects' => Project::count(),
             'projects_week' => Project::where('created_at', '>=', $weekAgo)->count(),
-            'tokens_used' => max(0, -1 * (int) WorkspaceTransaction::whereIn('type', self::USAGE_TYPES)->sum('amount')),
-            'tokens_balance' => (int) Workspace::sum('tokens_balance'),
         ];
 
         return view('admin.overview', [
             'stats' => $stats,
-            'recentPayments' => (clone $payments)->with(['user', 'workspace'])->latest()->orderByDesc('id')->limit(5)->get(),
+            'recentPayments' => Payment::with('user')->latest()->orderByDesc('id')->limit(5)->get(),
             'recentUsers' => (clone $customers)->latest()->orderByDesc('id')->limit(5)->get(),
         ]);
     }
 
     /**
-     * Token purchases (default) or every token transaction, with a search and a period filter.
+     * Pembayaran: every payment with its status. A row opens payment() below.
      */
     public function payments(Request $request)
     {
-        $tab = $request->query('tab') === 'all' ? 'all' : 'payments';
-        $period = is_string($request->query('period')) && isset(self::PERIODS[$request->query('period')])
-            ? $request->query('period')
-            : 'all';
+        $status = in_array($request->query('status'), ['success', 'waiting', 'failed'], true) ? $request->query('status') : 'all';
+        $period = $this->period($request);
         $search = $this->searchTerm($request);
 
-        $query = WorkspaceTransaction::query()
-            ->when($tab === 'payments', fn (Builder $query) => $query->where('type', 'top_up'))
+        $query = Payment::query()
             ->when($period !== 'all', fn (Builder $query) => $query->where('created_at', '>=', now()->subDays(self::PERIODS[$period])))
-            ->when($search !== '', function (Builder $query) use ($search) {
-                $like = "%{$search}%";
-                $query->where(fn (Builder $query) => $query
-                    ->whereHas('user', fn (Builder $user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like))
-                    ->orWhereHas('workspace', fn (Builder $workspace) => $workspace->where('name', 'like', $like)));
-            });
-
-        $summary = (clone $query)->toBase()
-            ->selectRaw('COUNT(*) as total')
-            ->selectRaw('COALESCE(SUM(price), 0) as revenue')
-            ->selectRaw('COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) as tokens_in')
-            ->selectRaw('COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) as tokens_out')
-            ->first();
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                ->where('order_id', 'like', "%{$search}%")
+                ->orWhereHas('user', fn (Builder $user) => $user->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))));
 
         return view('admin.payments', [
+            'status' => $status,
+            'period' => $period,
+            'search' => $search,
+            'summary' => [
+                'revenue' => (int) (clone $query)->withResult('success')->sum('amount'),
+                'success' => (clone $query)->withResult('success')->count(),
+                'waiting' => (clone $query)->withResult('waiting')->count(),
+                'failed' => (clone $query)->withResult('failed')->count(),
+            ],
+            'payments' => $query->when($status !== 'all', fn (Builder $query) => $query->withResult($status))
+                ->with('user')->latest()->orderByDesc('id')
+                ->paginate(self::PER_PAGE)->withQueryString(),
+        ]);
+    }
+
+    public function payment(Payment $payment)
+    {
+        return view('admin.payment', ['payment' => $payment->load(['user', 'workspace'])]);
+    }
+
+    /**
+     * Kelola token: the token history (default) or the balance of every workspace, where the admin can change it.
+     */
+    public function tokens(Request $request)
+    {
+        $tab = $request->query('tab') === 'saldo' ? 'saldo' : 'riwayat';
+        $period = $this->period($request);
+        $search = $this->searchTerm($request);
+        $like = "%{$search}%";
+        $person = fn (Builder $user) => $user->where('name', 'like', $like)->orWhere('email', 'like', $like);
+
+        $list = $tab === 'saldo'
+            ? Workspace::with('owner')
+                ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                    ->where('name', 'like', $like)
+                    ->orWhereHas('owner', $person)))
+            : WorkspaceTransaction::with(['user', 'workspace'])
+                ->when($period !== 'all', fn (Builder $query) => $query->where('created_at', '>=', now()->subDays(self::PERIODS[$period])))
+                ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                    ->where('description', 'like', $like)
+                    ->orWhereHas('user', $person)
+                    ->orWhereHas('workspace', fn (Builder $workspace) => $workspace->where('name', 'like', $like))));
+
+        return view('admin.tokens', [
             'tab' => $tab,
             'period' => $period,
             'search' => $search,
-            'summary' => $summary,
-            'transactions' => $query->with(['user', 'workspace'])->latest()->orderByDesc('id')
-                ->paginate(self::PER_PAGE)->withQueryString(),
+            'summary' => [
+                'balance' => (int) Workspace::sum('tokens_balance'),
+                'in' => (int) WorkspaceTransaction::where('amount', '>', 0)->sum('amount'),
+                'out' => -1 * (int) WorkspaceTransaction::where('amount', '<', 0)->sum('amount'),
+            ],
+            'rows' => $list->latest()->orderByDesc('id')->paginate(self::PER_PAGE)->withQueryString(),
         ]);
     }
 
@@ -99,7 +129,7 @@ class AdminController extends Controller
                 ->where('name', 'like', "%{$search}%")
                 ->orWhere('email', 'like', "%{$search}%")))
             ->withCount(['workspaces', 'projects'])
-            ->withSum(['transactions as paid_total' => fn (Builder $query) => $query->where('type', 'top_up')], 'price')
+            ->withSum(['payments as paid_total' => fn (Builder $query) => $query->withResult('success')], 'amount')
             ->latest()->orderByDesc('id')
             ->paginate(self::PER_PAGE)->withQueryString();
 
@@ -124,7 +154,7 @@ class AdminController extends Controller
                 ->orWhereHas('owner', fn (Builder $owner) => $owner->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))))
             ->with('owner')
             ->withCount(['members', 'projects'])
-            ->withSum(['transactions as paid_total' => fn (Builder $query) => $query->where('type', 'top_up')], 'price')
+            ->withSum(['payments as paid_total' => fn (Builder $query) => $query->withResult('success')], 'amount')
             ->latest()->orderByDesc('id')
             ->paginate(self::PER_PAGE)->withQueryString();
 
@@ -133,7 +163,7 @@ class AdminController extends Controller
             'workspaces' => $workspaces,
             'summary' => [
                 'total' => Workspace::count(),
-                'tokens_balance' => (int) Workspace::sum('tokens_balance'),
+                'week' => Workspace::where('created_at', '>=', now()->subDays(7))->count(),
             ],
         ]);
     }
@@ -163,54 +193,11 @@ class AdminController extends Controller
     }
 
     /**
-     * Akun admin: change the admin's own password (handled by Auth\PasswordController).
+     * Pengaturan: the admin's own account, read-only. A new password is set with `php artisan admin:create`.
      */
     public function account()
     {
         return view('admin.account');
-    }
-
-    public function grantTokens(Request $request, User $user)
-    {
-        $validated = $request->validate([
-            'amount' => ['required', 'integer', 'min:1', 'max:10000'],
-            'reason' => ['nullable', 'string', 'max:255'],
-        ]);
-
-        $workspace = $user->currentWorkspace ?? $user->workspaces()->first();
-
-        if (! $workspace) {
-            return back()->with('error', "Pengguna {$user->name} belum memiliki workspace.");
-        }
-
-        $amount = (int) $validated['amount'];
-        $reason = $validated['reason'] ?: 'Bonus dari Admin';
-
-        DB::transaction(function () use ($workspace, $user, $amount, $reason) {
-            $workspace->increment('tokens_balance', $amount);
-
-            WorkspaceTransaction::create([
-                'workspace_id' => $workspace->id,
-                'user_id' => $user->id,
-                'type' => 'bonus',
-                'amount' => $amount,
-                'price' => null,
-                'description' => "Bonus Admin: {$reason} (+{$amount} Token)",
-            ]);
-
-            Inbox::create([
-                'user_id' => $user->id,
-                'type' => 'billing',
-                'sender' => 'Admin ideora',
-                'avatar' => '🎁',
-                'avatar_bg' => 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
-                'subject' => "Bonus Token Ditambahkan (+{$amount} Token) 🌟",
-                'content' => "Halo {$user->name}!\n\nAdmin telah menambahkan +{$amount} Token ke workspace '{$workspace->name}'.\n\nCatatan: {$reason}\n\nSaldo token barumu: {$workspace->tokens_balance} Token.",
-                'unread' => true,
-            ]);
-        });
-
-        return back()->with('success', "Berhasil menambahkan +{$amount} token ke workspace '{$workspace->name}' milik {$user->name}.");
     }
 
     public function verifyUserEmail(User $user)
@@ -258,7 +245,7 @@ class AdminController extends Controller
             'reason' => ['nullable', 'string', 'max:255'],
         ]);
 
-        $reason = $validated['reason'] ?: 'Penyesuaian oleh Admin';
+        $reason = ($validated['reason'] ?? null) ?: 'Penyesuaian oleh Admin';
         $tokens = (int) $validated['tokens'];
 
         DB::transaction(function () use ($workspace, $validated, $tokens, $reason) {
@@ -275,10 +262,24 @@ class AdminController extends Controller
                 WorkspaceTransaction::create([
                     'workspace_id' => $workspace->id,
                     'user_id' => $workspace->owner_id ?? auth()->id(),
-                    'type' => $diff > 0 ? 'bonus' : 'generation',
+                    'type' => 'adjustment',
                     'amount' => $diff,
                     'price' => null,
                     'description' => "Penyesuaian Admin: {$reason} (" . ($diff > 0 ? "+{$diff}" : "{$diff}") . " Token)",
+                ]);
+            }
+
+            // The owner hears about tokens that were added
+            if ($diff > 0 && $workspace->owner) {
+                Inbox::create([
+                    'user_id' => $workspace->owner_id,
+                    'type' => 'billing',
+                    'sender' => 'Admin ideora',
+                    'avatar' => '🎁',
+                    'avatar_bg' => 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20',
+                    'subject' => "Token Ditambahkan (+{$diff} Token) 🌟",
+                    'content' => "Halo {$workspace->owner->name}!\n\nAdmin telah menambahkan +{$diff} Token ke workspace '{$workspace->name}'.\n\nCatatan: {$reason}\n\nSaldo token barumu: {$workspace->tokens_balance} Token.",
+                    'unread' => true,
                 ]);
             }
         });
@@ -305,16 +306,22 @@ class AdminController extends Controller
     /**
      * Questions sent from the help popup, unanswered first.
      */
-    public function support()
+    public function support(Request $request)
     {
+        $search = $this->searchTerm($request);
+
         return view('admin.support', [
+            'search' => $search,
             'openCount' => Inbox::where('type', Inbox::TYPE_SUPPORT)->where('invitation_status', Inbox::SUPPORT_OPEN)->count(),
             'questions' => Inbox::where('type', Inbox::TYPE_SUPPORT)
+                ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                    ->where('content', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn (Builder $user) => $user->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))))
                 ->with(['user', 'workspace'])
                 ->orderByRaw('CASE WHEN invitation_status = ? THEN 0 ELSE 1 END', [Inbox::SUPPORT_OPEN])
                 ->latest()
                 ->orderByDesc('id')
-                ->paginate(self::PER_PAGE),
+                ->paginate(self::PER_PAGE)->withQueryString(),
         ]);
     }
 
@@ -348,6 +355,13 @@ class AdminController extends Controller
         });
 
         return back()->with('success', 'Balasan terkirim ke Inbox ' . ($question->user->name ?? 'pengguna') . '.');
+    }
+
+    protected function period(Request $request): string
+    {
+        $period = $request->query('period');
+
+        return is_string($period) && isset(self::PERIODS[$period]) ? $period : 'all';
     }
 
     protected function searchTerm(Request $request): string

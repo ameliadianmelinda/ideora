@@ -3,11 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Workspace;
-use App\Models\WorkspaceTransaction;
 use App\Models\Inbox;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class WorkspaceController extends Controller
@@ -60,62 +58,6 @@ class WorkspaceController extends Controller
     }
 
     /**
-     * Simulate buying tokens / credit packages.
-     */
-    public function buyTokens(Request $request)
-    {
-        $request->validate([
-            'package' => 'required|string|in:starter,popular,developer',
-        ]);
-
-        $user = Auth::user();
-        $workspace = $user->currentWorkspace;
-
-        if (!$workspace) {
-            return redirect()->back()->with('error', 'Silakan buat atau pilih workspace terlebih dahulu.');
-        }
-
-        // Package specs (price in Rupiah)
-        $packages = [
-            'starter' => ['credits' => 50, 'price' => 19000, 'name' => 'Paket Starter'],
-            'popular' => ['credits' => 150, 'price' => 49000, 'name' => 'Paket Populer'],
-            'developer' => ['credits' => 500, 'price' => 99000, 'name' => 'Paket Developer'],
-        ];
-
-        $selected = $packages[$request->package];
-        $selected['price_label'] = 'Rp ' . number_format($selected['price'], 0, ',', '.');
-
-        DB::transaction(function () use ($workspace, $selected, $user) {
-            // 1. Add tokens to workspace balance
-            $workspace->increment('tokens_balance', $selected['credits']);
-
-            // 2. Record transaction (the price is what the admin panel reports as revenue)
-            WorkspaceTransaction::create([
-                'workspace_id' => $workspace->id,
-                'user_id' => $user->id,
-                'type' => 'top_up',
-                'amount' => $selected['credits'],
-                'price' => $selected['price'],
-                'description' => "Top Up: {$selected['name']} (+{$selected['credits']} Token)",
-            ]);
-
-            // 3. Create inbox notification message
-            Inbox::create([
-                'user_id' => $user->id,
-                'type' => 'billing',
-                'sender' => 'Tagihan ideora',
-                'avatar' => '💳',
-                'avatar_bg' => 'bg-blue-500/10 text-blue-400 border border-blue-500/20',
-                'subject' => "Top Up Token Berhasil - {$selected['name']} Ditambahkan 🌟",
-                'content' => "Terima kasih atas pembelianmu!\n\nDetail Pembelian:\n- Paket: {$selected['name']}\n- Jumlah Token: +{$selected['credits']} Token\n- Total Biaya: {$selected['price_label']} (Lunas)\n- Invoice ID: INV-" . now()->format('YmdHis') . "-A\n- Waktu Transaksi: " . now()->format('d M Y, H:i') . " WIB\n\nSaldo token workspace '{$workspace->name}' sudah diperbarui. Cek halaman Token & harga untuk melihat sisa tokenmu.",
-                'unread' => true,
-            ]);
-        });
-
-        return redirect()->back()->with('success', "Pembelian {$selected['name']} berhasil! +{$selected['credits']} Token telah ditambahkan ke workspace {$workspace->name}.");
-    }
-
-    /**
      * Respond to workspace invitation.
      */
     public function respondInvitation($id, Request $request)
@@ -137,10 +79,18 @@ class WorkspaceController extends Controller
             return redirect()->back()->with('error', 'Verifikasi emailmu dulu untuk bergabung ke workspace. Link verifikasi ada di bagian atas dashboard.');
         }
 
-        $inbox->update([
+        // An invitation is answered once: a removed member cannot come back with an old one.
+        // The condition is part of the UPDATE, so two answers at the same moment cannot both count.
+        $answered = Inbox::whereKey($inbox->id)->where('invitation_status', 'pending')->update([
             'invitation_status' => $request->response,
             'unread' => false,
         ]);
+
+        if (! $answered) {
+            return redirect()->back()->with('error', 'Undangan ini sudah pernah dijawab. Minta pemilik workspace mengirim undangan baru.');
+        }
+
+        $inbox->refresh();
 
         if ($request->response === 'accepted') {
             // Join workspace as member if not already joined

@@ -21,20 +21,15 @@ class PasswordController extends Controller
         $user = $request->user();
         $hadPassword = filled($user->password);
 
-        $rules = ['password' => ['required', 'string', 'confirmed', Password::min(8)->max(255)]];
-        if ($hadPassword) {
-            $rules['current_password'] = ['required', 'string', 'current_password'];
-        }
-
-        $request->validateWithBag('password', $rules, [
-            'current_password.required' => 'Kata sandi saat ini wajib diisi.',
-            'current_password.string' => 'Kata sandi saat ini salah.',
-            'current_password.current_password' => 'Kata sandi saat ini salah.',
+        // Only the new password and its confirmation, as in the use case "Pengaturan Pengguna"
+        $request->validateWithBag('password', [
+            'password' => ['required', 'string', 'confirmed', Password::min(8)->max(255)],
+        ], [
             'password.required' => 'Kata sandi baru wajib diisi.',
             'password.string' => 'Kata sandi baru tidak valid.',
             'password.min' => 'Kata sandi baru minimal 8 karakter.',
             'password.max' => 'Kata sandi baru maksimal 255 karakter.',
-            'password.confirmed' => 'Ulangi kata sandi belum sama.',
+            'password.confirmed' => 'Kata sandi baru dan konfirmasi tidak sama. Coba ketik ulang.',
         ]);
 
         // Hash explicitly (the "hashed" cast keeps values that merely look like a hash) and sign out
@@ -46,7 +41,7 @@ class PasswordController extends Controller
         $this->endOtherSessions($user, $request->session()->getId());
 
         return back()->with('success', $hadPassword
-            ? 'Kata sandi berhasil diubah. Perangkat lain yang masih masuk sudah dikeluarkan.'
+            ? 'Kata sandi berhasil diperbarui. Perangkat lain yang masih masuk sudah dikeluarkan.'
             : 'Kata sandi dibuat. Sekarang kamu juga bisa masuk dengan email.');
     }
 }

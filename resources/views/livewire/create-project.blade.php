@@ -578,7 +578,6 @@
             <div x-trap.inert="showConfirmModal" role="dialog" aria-modal="true" aria-labelledby="confirm-generate-title" class="relative m-auto w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#100f1b] shadow-2xl">
                 <div class="flex items-center justify-between gap-4 border-b border-white/5 px-6 py-4">
                     <h2 id="confirm-generate-title" class="lp-heading-font text-lg font-medium text-white">Generate proyek sekarang?</h2>
-                    <x-dash.button variant="ghost" size="icon" aria-label="Tutup" x-on:click="showConfirmModal = false"><x-dash.icon name="x" class="h-4 w-4" /></x-dash.button>
                 </div>
                 <div class="space-y-4 p-6">
                     <p class="text-sm leading-relaxed text-zinc-400">AI akan menyusun PRD, tech stack, roadmap, skema database, dan estimasi biaya dari jawabanmu. Biasanya butuh sekitar 1–2 menit.</p>
@@ -619,7 +618,6 @@
             <div x-trap.inert="showInsufficientModal" role="dialog" aria-modal="true" aria-labelledby="insufficient-title" class="relative m-auto w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#100f1b] shadow-2xl">
                 <div class="flex items-center justify-between gap-4 border-b border-white/5 px-6 py-4">
                     <h2 id="insufficient-title" class="lp-heading-font text-lg font-medium text-white">Token kamu belum cukup</h2>
-                    <x-dash.button variant="ghost" size="icon" aria-label="Tutup" x-on:click="showInsufficientModal = false"><x-dash.icon name="x" class="h-4 w-4" /></x-dash.button>
                 </div>
                 <div class="flex gap-4 p-6">
                     <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-emerald-500/20 bg-emerald-500/10">
@@ -655,7 +653,6 @@
                         <h2 id="custom-tag-title" class="lp-heading-font text-lg font-medium text-white">Tambah opsi lain</h2>
                         <p class="mt-0.5 text-xs text-zinc-400">Untuk <span class="text-zinc-300" x-text="customTargetLabels[customModalTarget] || 'pertanyaan ini'"></span></p>
                     </div>
-                    <x-dash.button variant="ghost" size="icon" aria-label="Tutup" x-on:click="cancelCustomTag()"><x-dash.icon name="x" class="h-4 w-4" /></x-dash.button>
                 </div>
                 <div class="p-6">
                     <label for="custom-tag-input" class="mb-1.5 block text-xs font-medium text-zinc-300">Nama opsi</label>
@@ -689,7 +686,6 @@
             <div x-trap.inert="showErrorModal" role="alertdialog" aria-modal="true" aria-labelledby="error-modal-title" aria-describedby="error-modal-message" class="relative m-auto w-full max-w-lg overflow-hidden rounded-2xl border border-red-500/20 bg-[#100f1b] shadow-2xl">
                 <div class="flex items-center justify-between gap-4 border-b border-white/5 px-6 py-4">
                     <h2 id="error-modal-title" class="lp-heading-font text-lg font-medium text-white">Proyek gagal dibuat</h2>
-                    <x-dash.button variant="ghost" size="icon" aria-label="Tutup" x-on:click="showErrorModal = false"><x-dash.icon name="x" class="h-4 w-4" /></x-dash.button>
                 </div>
                 <div class="flex gap-4 p-6">
                     <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-red-500/20 bg-red-500/10 text-red-300">

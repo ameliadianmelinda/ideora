@@ -705,7 +705,7 @@
                     </div>
 
                     @php
-                        // Keep in sync with dashboard/pricing.blade.php and WorkspaceController::buyTokens
+                        // Keep in sync with dashboard/pricing.blade.php and config/midtrans.php
                         $packs = [
                             ['name' => 'Paket Starter', 'price' => 'Rp 19.000', 'tokens' => 50, 'text' => 'Cocok buat kamu yang baru mau mencoba merancang ide proyek pertama.', 'popular' => false],
                             ['name' => 'Paket Populer', 'price' => 'Rp 49.000', 'tokens' => 150, 'text' => 'Paling pas untuk mahasiswa dan developer pemula yang mau eksplorasi lebih jauh.', 'popular' => true],

@@ -912,7 +912,7 @@ class AuthTest extends TestCase
         $page->assertOk();
         $page->assertSee('Kata sandi dibuat. Sekarang kamu juga bisa masuk dengan email.');
         $page->assertSee('Ubah kata sandi');
-        $page->assertSee('name="current_password"', false);
+        $page->assertDontSee('name="current_password"', false);
 
         // The account can now also sign in with email + password
         $this->post('/logout')->assertRedirect('/login');
@@ -921,28 +921,22 @@ class AuthTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
-    public function test_changing_the_password_needs_the_correct_current_password(): void
+    public function test_changing_the_password_needs_a_matching_confirmation(): void
     {
         $user = $this->passwordUser();
-        $change = fn (array $data) => $this->actingAs($user)->from('/dashboard')->put('/dashboard/profile/password', $data);
+        $change = fn (string $password, string $confirmation) => $this->actingAs($user)->from('/dashboard')
+            ->put('/dashboard/profile/password', ['password' => $password, 'password_confirmation' => $confirmation]);
 
-        $wrong = $change(['current_password' => 'bukan-ini-123', 'password' => 'kataSandiBaru1', 'password_confirmation' => 'kataSandiBaru1']);
-        $wrong->assertRedirect('/dashboard');
-        $wrong->assertSessionHasErrorsIn('password', ['current_password' => 'Kata sandi saat ini salah.']);
+        $change('kataSandiBaru1', 'kataSandiLain1')->assertRedirect('/dashboard')
+            ->assertSessionHasErrorsIn('password', ['password' => 'Kata sandi baru dan konfirmasi tidak sama. Coba ketik ulang.']);
         $this->assertFalse(session('errors')->getBag('default')->any());
+        $change('pendek', 'pendek')->assertSessionHasErrorsIn('password', ['password' => 'Kata sandi baru minimal 8 karakter.']);
         $this->assertTrue(Hash::check(self::PASSWORD, $user->fresh()->password));
 
-        $change(['password' => 'kataSandiBaru1', 'password_confirmation' => 'kataSandiBaru1'])
-            ->assertSessionHasErrorsIn('password', ['current_password' => 'Kata sandi saat ini wajib diisi.']);
-
-        $change(['current_password' => self::PASSWORD, 'password' => 'pendek', 'password_confirmation' => 'pendek'])
-            ->assertSessionHasErrorsIn('password', ['password' => 'Kata sandi baru minimal 8 karakter.']);
-        $this->assertTrue(Hash::check(self::PASSWORD, $user->fresh()->password));
-
-        $ok = $change(['current_password' => self::PASSWORD, 'password' => 'kataSandiBaru1', 'password_confirmation' => 'kataSandiBaru1']);
+        $ok = $change('kataSandiBaru1', 'kataSandiBaru1');
         $ok->assertRedirect('/dashboard');
         $ok->assertSessionHasNoErrors();
-        $ok->assertSessionHas('success', fn ($message) => is_string($message) && str_starts_with($message, 'Kata sandi berhasil diubah.'));
+        $ok->assertSessionHas('success', fn ($message) => is_string($message) && str_starts_with($message, 'Kata sandi berhasil diperbarui.'));
         $this->assertTrue(Hash::check('kataSandiBaru1', $user->fresh()->password));
         $this->assertAuthenticatedAs($user);
     }
@@ -954,7 +948,6 @@ class AuthTest extends TestCase
         $this->storeOtherSession($user, 'sesi-perangkat-lain');
 
         $response = $this->actingAs($user)->from('/dashboard')->put('/dashboard/profile/password', [
-            'current_password' => self::PASSWORD,
             'password' => 'kataSandiBaru1',
             'password_confirmation' => 'kataSandiBaru1',
         ]);
@@ -980,23 +973,22 @@ class AuthTest extends TestCase
         $user = $this->passwordUser();
 
         $this->actingAs($user)->from('/dashboard')->put('/dashboard/profile/password', [
-            'current_password' => 'bukan-ini-123',
             'password' => 'kataSandiBaru1',
-            'password_confirmation' => 'kataSandiBaru1',
+            'password_confirmation' => 'kataSandiLain1',
         ])->assertRedirect('/dashboard');
 
         $page = $this->actingAs($user)->get('/dashboard');
         $page->assertOk();
         $page->assertSee('settingsModalOpen: true', false);
         $page->assertSee("activeSettingsTab: 'account'", false);
-        $page->assertSee('Kata sandi saat ini salah.');
-        $page->assertSee('aria-invalid="true" aria-describedby="settings-current-password-error"', false);
+        $page->assertSee('Kata sandi baru dan konfirmasi tidak sama.');
+        $page->assertSee('id="settings-new-password-error"', false)->assertSee('aria-invalid="true" autofocus', false);
 
         // Without errors Settings stays closed and opens on the general tab
         $this->actingAs($user)->get('/dashboard')
             ->assertSee('settingsModalOpen: false', false)
             ->assertSee("activeSettingsTab: 'general'", false)
-            ->assertDontSee('Kata sandi saat ini salah.');
+            ->assertDontSee('Kata sandi baru dan konfirmasi tidak sama.');
     }
 
     public function test_akun_tab_of_a_google_account_offers_to_create_a_password_and_has_no_github(): void
@@ -1016,7 +1008,7 @@ class AuthTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('github', $page->getContent());
     }
 
-    public function test_akun_tab_of_an_email_account_asks_for_the_current_password_and_offers_google(): void
+    public function test_akun_tab_of_an_email_account_changes_the_password_and_offers_google(): void
     {
         $user = $this->passwordUser();
 
@@ -1024,7 +1016,8 @@ class AuthTest extends TestCase
 
         $page->assertOk();
         $page->assertSee('Ubah kata sandi');
-        $page->assertSee('name="current_password"', false);
+        $page->assertDontSee('name="current_password"', false);
+        $page->assertSee('Perbarui kata sandi');
         $page->assertSee('Belum terhubung');
         $page->assertSee('href="/auth/google/redirect"', false);
         $page->assertSee(self::EMAIL);
@@ -1185,7 +1178,6 @@ class AuthTest extends TestCase
         $user = $this->passwordUser();
 
         $this->actingAs($user)->from('/dashboard')->put('/dashboard/profile/password', [
-            'current_password' => self::PASSWORD,
             'password' => $password,
             'password_confirmation' => $password,
         ])->assertRedirect('/dashboard')->assertSessionHasNoErrors();

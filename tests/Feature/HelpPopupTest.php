@@ -125,6 +125,19 @@ class HelpPopupTest extends TestCase
         $this->actingAs($admin)->get(route('admin.support'))->assertSee('Semua sudah dibalas');
     }
 
+    public function test_the_question_list_can_be_searched(): void
+    {
+        $user = $this->member();
+        $this->ask($user);
+        $admin = $this->admin();
+
+        foreach ([mb_substr(self::QUESTION, 0, 12), $user->email] as $term) {
+            $this->actingAs($admin)->get(route('admin.support', ['q' => $term]))->assertOk()->assertSee(self::QUESTION);
+        }
+        $this->get(route('admin.support', ['q' => 'zzqq']))->assertOk()->assertSee('Pesan tidak ditemukan')->assertDontSee(self::QUESTION);
+        $this->get('/admin/support?q[]=x')->assertOk()->assertSee(self::QUESTION);
+    }
+
     public function test_an_empty_reply_is_refused(): void
     {
         $this->ask($this->member());
@@ -135,6 +148,8 @@ class HelpPopupTest extends TestCase
 
         $this->assertSame(1, Inbox::count());
         $this->assertSame(Inbox::SUPPORT_OPEN, $question->fresh()->invitation_status);
+        $page = $this->get(route('admin.support'))->assertSee('Tulis balasannya dulu.');
+        $this->assertMatchesRegularExpression('/<dialog [^>]*data-reopen/', $page->getContent());
     }
 
     public function test_only_admins_read_and_answer_questions(): void

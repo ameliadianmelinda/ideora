@@ -5,6 +5,7 @@
     $links = [
         ['route' => 'admin.overview', 'label' => 'Ringkasan', 'icon' => 'chart'],
         ['route' => 'admin.payments', 'label' => 'Pembayaran', 'icon' => 'receipt'],
+        ['route' => 'admin.tokens', 'label' => 'Kelola token', 'icon' => 'gem'],
         ['route' => 'admin.users', 'label' => 'Pengguna', 'icon' => 'users'],
         ['route' => 'admin.workspaces', 'label' => 'Workspace', 'icon' => 'layers'],
         ['route' => 'admin.projects', 'label' => 'Proyek', 'icon' => 'folder'],
@@ -63,7 +64,7 @@
                 <nav class="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-label="Menu admin">
                     <ul class="flex flex-col gap-0.5">
                         @foreach ($links as $link)
-                            @php $isActive = request()->routeIs($link['route']); @endphp
+                            @php $isActive = request()->routeIs($link['route'], $link['route'] . '.*'); @endphp
                             <li>
                                 <a href="{{ route($link['route']) }}" @if ($isActive) aria-current="page" @endif class="{{ $navItem }} {{ $isActive ? $navItemOn : $navItemOff }}">
                                     @if ($isActive)<span class="{{ $navIndicator }}" aria-hidden="true"></span>@endif
@@ -81,8 +82,8 @@
                 <div class="shrink-0 border-t border-white/[0.06] p-3">
                     <a href="{{ route('admin.account') }}" @if ($accountActive) aria-current="page" @endif class="{{ $navItem }} {{ $accountActive ? $navItemOn : $navItemOff }}">
                         @if ($accountActive)<span class="{{ $navIndicator }}" aria-hidden="true"></span>@endif
-                        <x-dash.icon name="lock" :class="$accountActive ? $navIconOn : $navIconOff" />
-                        <span class="min-w-0 flex-1 truncate">Akun admin</span>
+                        <x-dash.icon name="settings" :class="$accountActive ? $navIconOn : $navIconOff" />
+                        <span class="min-w-0 flex-1 truncate">Pengaturan</span>
                     </a>
 
                     <div class="mt-2 flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5">
@@ -120,7 +121,7 @@
                     </div>
                     <nav aria-label="Menu admin" class="flex gap-1 overflow-x-auto px-3 pb-2.5 [scrollbar-width:none]">
                         @foreach ($links as $link)
-                            @php $isActive = request()->routeIs($link['route']); @endphp
+                            @php $isActive = request()->routeIs($link['route'], $link['route'] . '.*'); @endphp
                             <a href="{{ route($link['route']) }}" @if ($isActive) aria-current="page" @endif class="{{ $pill }} {{ $isActive ? $pillOn : $pillOff }}">
                                 <x-dash.icon :name="$link['icon']" class="h-3.5 w-3.5 shrink-0" />
                                 {{ $link['label'] }}
@@ -130,8 +131,8 @@
                             </a>
                         @endforeach
                         <a href="{{ route('admin.account') }}" @if ($accountActive) aria-current="page" @endif class="{{ $pill }} {{ $accountActive ? $pillOn : $pillOff }}">
-                            <x-dash.icon name="lock" class="h-3.5 w-3.5 shrink-0" />
-                            Akun
+                            <x-dash.icon name="settings" class="h-3.5 w-3.5 shrink-0" />
+                            Pengaturan
                         </a>
                     </nav>
                 </header>

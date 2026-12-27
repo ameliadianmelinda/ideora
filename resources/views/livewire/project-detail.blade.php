@@ -1555,9 +1555,6 @@
                         @if ($screens->isNotEmpty()) Tampilan yang sekarang akan diganti. @endif
                     </p>
                 </div>
-                <button type="button" x-on:click="designOpen = false" aria-label="Tutup" class="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">
-                    <x-dash.icon name="x" class="h-4 w-4" />
-                </button>
             </div>
 
             <div class="custom-scrollbar min-h-0 flex-1 space-y-7 overflow-y-auto p-6">
@@ -1736,9 +1733,6 @@
                         <h2 id="info-modal-title" class="lp-heading-font text-lg font-medium text-white">Ubah judul &amp; deskripsi</h2>
                         <p class="mt-0.5 text-xs text-zinc-400">Gratis, tanpa token. Perubahan langsung tersimpan ke proyek.</p>
                     </div>
-                    <button type="button" x-on:click="editInfoModalOpen = false" aria-label="Tutup" class="-mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/[0.05] hover:text-white">
-                        <x-dash.icon name="x" class="h-4 w-4" />
-                    </button>
                 </div>
 
                 <div class="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-6">

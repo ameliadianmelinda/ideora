@@ -1,4 +1,4 @@
-@props(['value', 'label', 'mono' => true])
+@props(['value', 'label', 'mono' => true, 'oneLine' => false])
 
 {{-- Read-only text with a copy icon button. Self-contained: works outside the project studio too.
      Uses the Clipboard API, or a hidden textarea where it is not available (plain http). --}}
@@ -38,8 +38,11 @@
     <div class="flex items-center gap-2 rounded-lg border border-white/10 bg-black/20 py-1 pl-3 pr-1">
         <span @class([
             'min-w-0 flex-1 select-all py-1.5 leading-relaxed text-zinc-200',
-            'break-all font-mono text-xs' => $mono,
-            'break-words text-[13px]' => ! $mono,
+            'font-mono text-xs' => $mono,
+            'text-[13px]' => ! $mono,
+            'truncate' => $oneLine, // Long values are cut off with "..."; copying still takes all of it
+            'break-all' => $mono && ! $oneLine,
+            'break-words' => ! $mono && ! $oneLine,
         ])>{{ $value }}</span>
         <button
             type="button"

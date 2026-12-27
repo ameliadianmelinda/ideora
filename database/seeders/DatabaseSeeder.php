@@ -111,7 +111,7 @@ class DatabaseSeeder extends Seeder
             'invitation_status' => 'pending',
         ]);
 
-        // Billing Top-Up Inbox (same wording as WorkspaceController::buyTokens)
+        // Billing Top-Up Inbox (same wording as Payment::markAsPaid)
         \App\Models\Inbox::create([
             'user_id' => $user->id,
             'type' => 'billing',
@@ -119,7 +119,7 @@ class DatabaseSeeder extends Seeder
             'avatar' => '💳',
             'avatar_bg' => 'bg-blue-500/10 text-blue-400 border border-blue-500/20',
             'subject' => 'Top Up Token Berhasil - Paket Starter Ditambahkan 🌟',
-            'content' => "Terima kasih atas pembelianmu!\n\nDetail Pembelian:\n- Paket: Paket Starter\n- Jumlah Token: +50 Token\n- Total Biaya: Rp 19.000 (Lunas)\n- Invoice ID: INV-20260705001-A\n- Waktu Transaksi: 05 Jul 2026, 14:30 WIB\n\nSaldo token workspace '{$workspace->name}' sudah diperbarui. Cek halaman Token & harga untuk melihat sisa tokenmu.",
+            'content' => "Terima kasih atas pembelianmu!\n\nDetail Pembelian:\n- Paket: Paket Starter\n- Jumlah Token: +50 Token\n- Total Biaya: Rp 19.000 (Lunas)\n- ID Pembayaran: INV-20260705001-A\n- Waktu Transaksi: 05 Jul 2026, 14:30 WIB\n\nSaldo token workspace '{$workspace->name}' sudah diperbarui. Cek halaman Token & harga untuk melihat sisa tokenmu.",
             'unread' => false,
         ]);
     }

@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\EmailVerificationController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Auth\SocialiteController;
+use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProjectScreenController;
 use App\Http\Controllers\WorkspaceController;
 use App\Http\Middleware\EnsureHasWorkspace;
@@ -110,14 +111,14 @@ Route::get('/shared/project/{slug}', function ($slug) {
 Route::prefix('admin')->middleware(['auth', EnsureUserIsAdmin::class])->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'overview'])->name('overview');
     Route::get('payments', [AdminController::class, 'payments'])->name('payments');
+    Route::get('payments/{payment:order_id}', [AdminController::class, 'payment'])->name('payments.show');
+    Route::get('tokens', [AdminController::class, 'tokens'])->name('tokens');
     Route::get('users', [AdminController::class, 'users'])->name('users');
     Route::get('workspaces', [AdminController::class, 'workspaces'])->name('workspaces');
     Route::get('projects', [AdminController::class, 'projects'])->name('projects');
     Route::get('account', [AdminController::class, 'account'])->name('account');
-    Route::put('account/password', [PasswordController::class, 'update'])->middleware('throttle:6,1,admin-password')->name('password');
 
     // Admin action management
-    Route::post('users/{user}/grant-tokens', [AdminController::class, 'grantTokens'])->name('users.grant-tokens');
     Route::post('users/{user}/verify-email', [AdminController::class, 'verifyUserEmail'])->name('users.verify-email');
     Route::post('users/{user}/toggle-role', [AdminController::class, 'toggleUserRole'])->name('users.toggle-role');
     Route::delete('users/{user}', [AdminController::class, 'deleteUser'])->name('users.delete');
@@ -151,18 +152,19 @@ Route::prefix('dashboard')->middleware(['auth', EnsureHasWorkspace::class])->gro
     })->name('dashboard.new');
 
     Route::get('/', function () {
-        $user = auth()->user();
-        $workspaces = $user->workspaces;
-        $workspaceIds = $workspaces->pluck('id');
-
-        $projects = \App\Models\Project::whereIn('workspace_id', $workspaceIds)
-            ->with(['techStacks', 'workspace'])
-            ->withCount('screens')
-            ->latest('updated_at')
-            ->get();
-
-        return view('dashboard.home', compact('projects', 'workspaces'));
+        return view('dashboard.home', [
+            'projects' => auth()->user()->accessibleProjects(),
+            'workspaces' => auth()->user()->workspaces,
+        ]);
     })->name('dashboard.home');
+
+    // Proyek menu: every project of the user, with a search box
+    Route::get('projects', function () {
+        return view('dashboard.projects', [
+            'projects' => auth()->user()->accessibleProjects(),
+            'workspaces' => auth()->user()->workspaces,
+        ]);
+    })->name('dashboard.projects');
 
     // "Tanya tim" in the help popup (limits itself to a few questions an hour)
     Route::post('help', [HelpController::class, 'ask'])->name('help.ask');
@@ -245,6 +247,16 @@ Route::prefix('dashboard')->middleware(['auth', EnsureHasWorkspace::class])->gro
     Route::post('workspaces/invite/{id}/cancel', [WorkspaceController::class, 'cancelInvitation'])->name('workspaces.invite.cancel');
     Route::post('workspaces/leave', [WorkspaceController::class, 'leaveWorkspace'])->name('workspaces.leave');
     Route::post('workspaces/kick/{id}', [WorkspaceController::class, 'kickMember'])->name('workspaces.kick');
-    Route::post('pricing/buy', [WorkspaceController::class, 'buyTokens'])->name('pricing.buy');
     Route::post('inbox/invitation/{id}/respond', [WorkspaceController::class, 'respondInvitation'])->name('inbox.invitation.respond');
 });
+
+// Token payments with QRIS (Midtrans). Every new QR is a request to Midtrans, so those are limited per user.
+Route::middleware(['auth', EnsureHasWorkspace::class])->group(function () {
+    Route::post('/langganan/bayar', [PaymentController::class, 'store'])->middleware('throttle:10,1,payment')->name('payment.store');
+    Route::get('/langganan/bayar/{payment:order_id}', [PaymentController::class, 'show'])->name('payment.show');
+    Route::post('/langganan/bayar/{payment:order_id}/ulang', [PaymentController::class, 'regenerate'])->middleware('throttle:10,1,payment')->name('payment.regenerate');
+    Route::get('/langganan/bayar/{payment:order_id}/status', [PaymentController::class, 'status'])->name('payment.status');
+});
+
+// Called by the Midtrans server when a payment changes, so without sign-in, session and CSRF token
+Route::post('/midtrans/notification', [PaymentController::class, 'notification'])->withoutMiddleware('web')->name('payment.notification');

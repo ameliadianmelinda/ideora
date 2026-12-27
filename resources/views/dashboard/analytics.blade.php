@@ -28,6 +28,7 @@
             'modification' => ['label' => 'Ubah dengan AI', 'icon' => 'pencil', 'chip' => 'border-violet-500/15 bg-violet-500/5 text-violet-200'],
             'ui_generation' => ['label' => 'Generate tampilan', 'icon' => 'monitor', 'chip' => 'border-violet-500/15 bg-violet-500/5 text-violet-200'],
             'refund' => ['label' => 'Token dikembalikan', 'icon' => 'refresh', 'chip' => 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'],
+            'adjustment' => ['label' => 'Penyesuaian admin', 'icon' => 'settings', 'chip' => 'border-amber-500/25 bg-amber-500/10 text-amber-300'],
             'bonus' => ['label' => 'Bonus selamat datang', 'icon' => 'sparkles', 'chip' => 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'],
             'top_up' => ['label' => 'Top up token', 'icon' => 'gem', 'chip' => 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'],
         ];
@@ -143,7 +144,10 @@
                         <ol>
                             @foreach ($transactions as $trans)
                                 @php
-                                    $activity = $activityTypes[$trans->type] ?? $otherActivity;
+                                    // Older admin changes were stored as 'bonus' or 'generation': recognise them by their description
+                                    $activity = \Illuminate\Support\Str::startsWith($trans->description, ['Penyesuaian Admin:', 'Bonus Admin:'])
+                                        ? $activityTypes['adjustment']
+                                        : ($activityTypes[$trans->type] ?? $otherActivity);
                                     $amount = (int) $trans->amount;
                                     $amountText = ($amount > 0 ? '+' : ($amount < 0 ? '−' : '')) . number_format(abs($amount), 0, ',', '.') . ' token';
                                     $amountClass = $amount > 0 ? 'text-emerald-300' : ($amount < 0 ? 'text-zinc-200' : 'text-zinc-400');

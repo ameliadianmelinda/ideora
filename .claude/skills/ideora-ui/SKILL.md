@@ -65,7 +65,7 @@ Jangan menambah warna, font, atau library UI baru kecuali diminta.
 ## Modal
 - Latar: `fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm`.
 - Panel: `relative w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#100f1b] shadow-2xl`.
-- Header: judul `lp-heading-font text-lg font-medium text-white` + tombol tutup ikon `x` (dengan `aria-label`). Isi `p-6`. Footer `flex justify-end gap-2 border-t border-white/5 px-6 py-4`.
+- Header: judul `lp-heading-font text-lg font-medium text-white` + tombol tutup ikon `x` (dengan `aria-label`) hanya kalau footer tidak punya tombol Batal/Tutup. Satu popup cukup satu tombol penutup. Isi `p-6`. Footer `flex justify-end gap-2 border-t border-white/5 px-6 py-4`.
 - Aksi yang memotong token atau menghapus data wajib lewat modal konfirmasi yang menyebut jumlah token / apa yang dihapus.
 
 ## Aturan UX

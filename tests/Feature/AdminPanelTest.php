@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Inbox;
+use App\Models\Payment;
 use App\Models\Project;
 use App\Models\User;
 use App\Models\Workspace;
@@ -79,19 +80,24 @@ class AdminPanelTest extends TestCase
         return $user->fresh();
     }
 
-    protected function payment(User $user, int $price, string $package = 'Paket Starter', int $tokens = 50, int $daysAgo = 0): WorkspaceTransaction
+    /** A payment, by default paid. Pending ones can be paid until 15 minutes after they were made. */
+    protected function payment(User $user, string $package = 'starter', string $status = 'settlement', int $daysAgo = 0, ?string $qr = 'https://contoh.test/qr'): Payment
     {
-        $payment = WorkspaceTransaction::create([
-            'workspace_id' => $user->current_workspace_id,
-            'user_id' => $user->id,
-            'type' => 'top_up',
-            'amount' => $tokens,
-            'price' => $price,
-            'description' => "Top Up: {$package} (+{$tokens} Token)",
+        $at = now()->subDays($daysAgo);
+        $pack = config("midtrans.packages.{$package}");
+        $payment = Payment::create([
+            'user_id' => $user->id, 'workspace_id' => $user->current_workspace_id, 'package' => $package,
+            'tokens' => $pack['tokens'], 'amount' => $pack['price'], 'order_id' => 'IDEORA-' . (Payment::count() + 1) . '-' . strtoupper($package),
+            'status' => $status, 'qr_url' => $qr, 'expires_at' => $at->copy()->addMinutes(15), 'paid_at' => $status === 'settlement' ? $at : null,
         ]);
-        $payment->forceFill(['created_at' => now()->subDays($daysAgo)])->save();
+        $payment->forceFill(['created_at' => $at])->save();
 
         return $payment;
+    }
+
+    protected function tokenUse(User $user, string $description, int $amount = -10, string $type = 'generation'): WorkspaceTransaction
+    {
+        return WorkspaceTransaction::create(['workspace_id' => $user->current_workspace_id, 'user_id' => $user->id, 'type' => $type, 'amount' => $amount, 'description' => $description]);
     }
 
     public static function adminPages(): array
@@ -99,11 +105,12 @@ class AdminPanelTest extends TestCase
         return [
             'ringkasan' => ['/admin'],
             'pembayaran' => ['/admin/payments'],
-            'semua transaksi' => ['/admin/payments?tab=all'],
+            'kelola token' => ['/admin/tokens'],
+            'saldo workspace' => ['/admin/tokens?tab=saldo'],
             'pengguna' => ['/admin/users'],
             'workspace' => ['/admin/workspaces'],
             'proyek' => ['/admin/projects'],
-            'akun admin' => ['/admin/account'],
+            'pengaturan' => ['/admin/account'],
         ];
     }
 
@@ -123,19 +130,6 @@ class AdminPanelTest extends TestCase
         $this->actingAs($this->customer())->get($url)->assertNotFound();
     }
 
-    public function test_normal_users_cannot_use_the_admin_password_form(): void
-    {
-        $user = $this->customer();
-
-        $this->actingAs($user)->put(route('admin.password'), [
-            'current_password' => 'rahasia-123',
-            'password' => 'kata-sandi-baru',
-            'password_confirmation' => 'kata-sandi-baru',
-        ])->assertNotFound();
-
-        $this->assertTrue(Hash::check('rahasia-123', $user->fresh()->password));
-    }
-
     #[DataProvider('adminPages')]
     public function test_admins_can_open_every_page(string $url): void
     {
@@ -147,7 +141,9 @@ class AdminPanelTest extends TestCase
         $this->actingAs($this->admin());
 
         $this->get('/admin')->assertOk()->assertSee('Belum ada pembayaran')->assertSee('Belum ada pengguna');
-        $this->get('/admin/payments')->assertOk()->assertSee('Belum ada pembayaran');
+        $this->get('/admin/payments')->assertOk()->assertSee('Data transaksi belum tersedia');
+        $this->get('/admin/tokens')->assertOk()->assertSee('Data transaksi tidak tersedia');
+        $this->get('/admin/tokens?tab=saldo')->assertOk()->assertSee('Data workspace tidak tersedia');
         $this->get('/admin/users')->assertOk()->assertSee('Belum ada pengguna');
         $this->get('/admin/workspaces')->assertOk()->assertSee('Belum ada workspace');
         $this->get('/admin/projects')->assertOk()->assertSee('Belum ada proyek');
@@ -205,7 +201,7 @@ class AdminPanelTest extends TestCase
         $admin = $this->admin();
 
         $this->actingAs($admin)->get('/dashboard')->assertRedirect(route('admin.overview'));
-        $this->actingAs($admin)->post(route('pricing.buy'), ['package' => 'starter'])->assertRedirect(route('admin.overview'));
+        $this->actingAs($admin)->post(route('payment.store'), ['package' => 'starter'])->assertRedirect(route('admin.overview'));
 
         $this->assertSame(0, Workspace::count());
         $this->assertSame(0, WorkspaceTransaction::count());
@@ -256,139 +252,192 @@ class AdminPanelTest extends TestCase
     // Payments
     // ------------------------------------------------------------------
 
-    public function test_buying_tokens_records_the_price_paid(): void
-    {
-        $user = $this->customer();
-
-        $this->actingAs($user)->post(route('pricing.buy'), ['package' => 'popular'])->assertSessionHas('success');
-
-        $payment = WorkspaceTransaction::where('type', 'top_up')->firstOrFail();
-        $this->assertSame(150, (int) $payment->amount);
-        $this->assertSame(49000, (int) $payment->price);
-        $this->assertSame('Top Up: Paket Populer (+150 Token)', $payment->description);
-
-        // The receipt in the inbox. Checkout is still simulated, so it must not claim a gateway verified the payment
-        $receipt = Inbox::where('type', 'billing')->firstOrFail();
-        $this->assertSame('Tagihan ideora', $receipt->sender);
-        $this->assertStringStartsWith('Terima kasih atas pembelianmu!', $receipt->content);
-        $this->assertStringContainsString('Total Biaya: Rp 49.000 (Lunas)', $receipt->content);
-        $this->assertStringEndsWith("Saldo token workspace 'Tim Budi' sudah diperbarui. Cek halaman Token & harga untuk melihat sisa tokenmu.", $receipt->content);
-        $this->assertStringNotContainsStringIgnoringCase('midtrans', $receipt->content);
-    }
-
-    public function test_admins_can_grant_bonus_tokens_and_the_user_gets_a_message(): void
-    {
-        $budi = $this->customer();
-
-        $this->actingAs($this->admin())
-            ->post(route('admin.users.grant-tokens', $budi), ['amount' => 25, 'reason' => 'Kompensasi gangguan'])
-            ->assertSessionHas('success');
-
-        $this->assertSame(95, (int) $budi->currentWorkspace->fresh()->tokens_balance);
-
-        $bonus = WorkspaceTransaction::where('type', 'bonus')->firstOrFail();
-        $this->assertSame(25, (int) $bonus->amount);
-        $this->assertNull($bonus->price);
-
-        $message = Inbox::where('user_id', $budi->id)->where('type', 'billing')->firstOrFail();
-        $this->assertSame('Admin ideora', $message->sender);
-        $this->assertStringContainsString('Catatan: Kompensasi gangguan', $message->content);
-        $this->assertStringEndsWith('Saldo token barumu: 95 Token.', $message->content);
-    }
-
     public function test_the_overview_shows_revenue_users_and_recent_activity(): void
     {
         $budi = $this->customer();
         $sari = $this->customer(['name' => 'Sari Dewi', 'email' => 'sari@contoh.com'], 'Studio Sari');
-        $this->payment($budi, 19000);
-        $this->payment($sari, 49000, 'Paket Populer', 150);
-        WorkspaceTransaction::create([
-            'workspace_id' => $budi->current_workspace_id,
-            'user_id' => $budi->id,
-            'type' => 'generation',
-            'amount' => -10,
-            'description' => 'Generate proyek: Aplikasi Kasir',
-        ]);
+        $this->payment($budi);
+        $this->payment($sari, 'popular');
+        $this->payment($sari, 'developer', 'expire');
 
         $this->actingAs($this->admin())->get('/admin')
             ->assertOk()
             ->assertSee('Rp 68.000')
-            ->assertSee('Paket Populer (+150 Token)')
+            ->assertSee('Paket Populer')
+            ->assertSee('Gagal')
             ->assertSee('Sari Dewi')
             ->assertSee('budi@contoh.com')
-            ->assertViewHas('stats', fn ($stats) => $stats['users'] === 2 && $stats['revenue_total'] === 68000 && $stats['tokens_used'] === 10)
+            ->assertDontSee('Saldo token')
+            ->assertViewHas('stats', fn ($stats) => $stats['users'] === 2 && $stats['revenue_total'] === 68000 && $stats['payments_month'] === 2)
             ->assertViewHas('recentUsers', fn ($users) => ! $users->contains('email', self::ADMIN_EMAIL));
     }
 
-    public function test_the_payments_page_lists_purchases_with_their_total(): void
+    public function test_the_payments_page_shows_the_status_of_every_payment(): void
     {
         $budi = $this->customer();
-        $sari = $this->customer(['name' => 'Sari Dewi', 'email' => 'sari@contoh.com'], 'Studio Sari');
-        $this->payment($budi, 19000);
-        $this->payment($sari, 99000, 'Paket Developer', 500);
+        $paid = $this->payment($budi);
+        $waiting = $this->payment($budi, 'popular', 'pending');
+        $failed = [
+            $this->payment($budi, 'developer', 'expire'),
+            $this->payment($budi, 'developer', 'pending', daysAgo: 1), // Time is up, but nobody asked Midtrans since
+            $this->payment($budi, 'developer', 'pending', qr: null),   // Midtrans could not make the QR
+        ];
+        $this->assertSame('success', $paid->result());
+        $this->assertSame('waiting', $waiting->result());
+        foreach ($failed as $payment) {
+            $this->assertSame('failed', $payment->result());
+        }
 
-        $this->actingAs($this->admin())->get('/admin/payments')
-            ->assertOk()
-            ->assertSee('Rp 118.000')
-            ->assertSee('Paket Starter (+50 Token)')
-            ->assertSee('Paket Developer (+500 Token)')
-            ->assertSee('Studio Sari')
-            ->assertSee('simulasi');
+        $this->actingAs($this->admin());
+        $this->get('/admin/payments')
+            ->assertOk()->assertDontSee('simulasi')->assertDontSee('150 token')
+            ->assertViewHas('summary', ['revenue' => 19000, 'success' => 1, 'waiting' => 1, 'failed' => 3])
+            ->assertViewHas('payments', fn ($payments) => $payments->total() === 5);
+
+        // The filter follows the same rules as the badge
+        foreach (['success' => [$paid], 'waiting' => [$waiting], 'failed' => $failed] as $status => $expected) {
+            $this->get("/admin/payments?status={$status}")->assertViewHas('payments', fn ($payments) => $payments->pluck('id')->sort()->values()->all() === array_column($expected, 'id'));
+        }
     }
 
     public function test_the_payments_page_filters_by_period_and_search(): void
     {
         $budi = $this->customer();
         $sari = $this->customer(['name' => 'Sari Dewi', 'email' => 'sari@contoh.com'], 'Studio Sari');
-        $this->payment($budi, 19000, daysAgo: 40);
-        $this->payment($sari, 49000, 'Paket Populer', 150);
+        $old = $this->payment($budi, daysAgo: 40);
+        $new = $this->payment($sari, 'popular');
 
         $this->actingAs($this->admin());
 
-        $this->get('/admin/payments?period=30')
-            ->assertSee('Paket Populer (+150 Token)')
-            ->assertDontSee('Paket Starter (+50 Token)')
-            ->assertSee('Rp 49.000');
-
-        $this->get('/admin/payments?q=budi')
-            ->assertSee('Paket Starter (+50 Token)')
-            ->assertDontSee('Paket Populer (+150 Token)');
-
-        $this->get('/admin/payments?q=Studio+Sari')
-            ->assertSee('Paket Populer (+150 Token)')
-            ->assertDontSee('Paket Starter (+50 Token)');
+        foreach (['period=30' => $new, 'q=budi' => $old, 'q=sari@contoh' => $new, 'q=' . $old->order_id => $old] as $query => $expected) {
+            $this->get('/admin/payments?' . $query)->assertViewHas('payments', fn ($payments) => $payments->pluck('id')->all() === [$expected->id]);
+        }
 
         $this->get('/admin/payments?q=tidak-ada-yang-cocok')->assertSee('Tidak ada yang cocok');
     }
 
-    public function test_the_all_transactions_tab_shows_token_usage(): void
+    public function test_a_payment_opens_its_details(): void
     {
         $budi = $this->customer();
-        $this->payment($budi, 19000);
-        WorkspaceTransaction::create([
-            'workspace_id' => $budi->current_workspace_id,
-            'user_id' => $budi->id,
-            'type' => 'generation',
-            'amount' => -10,
-            'description' => 'Generate proyek: Aplikasi Kasir',
-        ]);
+        $paid = $this->payment($budi, 'popular');
+        $expired = $this->payment($budi, 'starter', 'expire');
+        $noQr = $this->payment($budi, 'starter', 'pending', qr: null);
 
         $this->actingAs($this->admin());
+        $this->get('/admin/payments')->assertSee(route('admin.payments.show', $paid));
+        $this->get(route('admin.payments.show', $paid))->assertOk()
+            ->assertSee('Rp 49.000')->assertSee('Berhasil')->assertSee($paid->order_id)->assertSee('budi@contoh.com')->assertSee('Tim Budi')->assertDontSee('Alasan gagal');
+        $this->get(route('admin.payments.show', $expired))->assertSee('Gagal')->assertSee('Tidak dibayar sampai batas waktu habis');
+        $this->get(route('admin.payments.show', $noQr))->assertSee('Kode QR tidak berhasil dibuat');
+        $this->get('/admin/payments/TIDAK-ADA')->assertNotFound();
 
-        $this->get('/admin/payments')->assertDontSee('Generate proyek: Aplikasi Kasir');
-        $this->get('/admin/payments?tab=all')
-            ->assertOk()
-            ->assertSee('Generate proyek: Aplikasi Kasir')
-            ->assertSee('Top up token');
+        $this->actingAs($budi)->get(route('admin.payments.show', $paid))->assertNotFound();
+    }
+
+    public function test_the_tokens_page_shows_balances_and_searches_the_history(): void
+    {
+        $budi = $this->customer();
+        $sari = $this->customer(['name' => 'Sari Dewi', 'email' => 'sari@contoh.com'], 'Studio Sari');
+        $this->tokenUse($budi, 'Generate proyek: Aplikasi Kasir');
+        $this->tokenUse($sari, 'Top Up: Paket Populer (+150 Token)', 150, 'top_up');
+        $this->tokenUse($sari, 'Penyesuaian Admin: Koreksi (-5 Token)', -5);
+
+        $this->actingAs($this->admin());
+        $this->get('/admin/tokens')->assertOk()
+            ->assertSee('Aplikasi Kasir')->assertSee('Penyesuaian admin')
+            ->assertViewHas('summary', ['balance' => 140, 'in' => 150, 'out' => 15]);
+
+        $this->get('/admin/tokens?q=kasir')->assertSee('Aplikasi Kasir')->assertDontSee('Paket Populer');
+        $this->get('/admin/tokens?q=Studio+Sari')->assertSee('Paket Populer')->assertDontSee('Aplikasi Kasir');
+        $this->get('/admin/tokens?q=tidak-ada')->assertSee('Data transaksi tidak tersedia');
+
+        $this->get('/admin/tokens?tab=saldo&q=budi')->assertSee('Tim Budi')->assertSee('70')->assertDontSee('Studio Sari');
+    }
+
+    public function test_admins_can_change_a_balance_and_the_owner_hears_about_added_tokens(): void
+    {
+        $budi = $this->customer();
+        $workspace = $budi->currentWorkspace;
+        $this->actingAs($this->admin());
+
+        $this->post(route('admin.workspaces.adjust-tokens', $workspace), ['action' => 'add', 'tokens' => 25, 'reason' => 'Kompensasi gangguan'])->assertSessionHas('success');
+        $this->assertSame(95, (int) $workspace->fresh()->tokens_balance);
+        $message = Inbox::where('user_id', $budi->id)->where('type', 'billing')->sole();
+        $this->assertSame('Admin ideora', $message->sender);
+        $this->assertStringContainsString('Catatan: Kompensasi gangguan', $message->content);
+        $this->assertStringEndsWith('Saldo token barumu: 95 Token.', $message->content);
+
+        // Lowering it is only written down in the history
+        $this->post(route('admin.workspaces.adjust-tokens', $workspace), ['action' => 'set', 'tokens' => 60])->assertSessionHas('success');
+        $this->assertSame([60, 1], [(int) $workspace->fresh()->tokens_balance, Inbox::count()]);
+        $this->assertSame([25, -35], WorkspaceTransaction::orderBy('id')->pluck('amount')->map(fn ($amount) => (int) $amount)->all());
+        $this->assertSame(['adjustment'], WorkspaceTransaction::distinct()->pluck('type')->all());
+
+        // Also for the older ones, the user sees them as changes by an admin
+        $this->tokenUse($budi, 'Penyesuaian Admin: Lama (-5 Token)', -5);
+        $this->actingAs($budi)->get('/dashboard/analytics')->assertOk()->assertSee('Penyesuaian admin')->assertDontSee('>Generate proyek<', false);
+    }
+
+    public function test_token_information_is_only_on_the_tokens_page(): void
+    {
+        $this->customer();
+        $this->actingAs($this->admin());
+
+        foreach (['/admin/users', '/admin/workspaces', '/admin/payments'] as $url) {
+            $this->get($url)->assertOk()->assertDontSee('Saldo token')->assertDontSee('adjust-tokens')->assertDontSee('+ Token');
+        }
+    }
+
+    /** Users choose these names. Inside an inline script a quote would end the text and run the rest as code. */
+    public function test_names_never_end_up_inside_the_scripts_of_the_admin_buttons(): void
+    {
+        $name = "x');alert(1);//";
+        $user = $this->customer(['name' => $name, 'email_verified_at' => null], $name);
+        Project::create(['user_id' => $user->id, 'workspace_id' => $user->current_workspace_id, 'title' => $name, 'slug' => 'x', 'description' => 'x', 'prd_markdown' => '# PRD']);
+        $this->actingAs($this->admin());
+
+        foreach (['/admin/users' => 3, '/admin/workspaces' => 1, '/admin/projects' => 1, '/admin/tokens?tab=saldo' => 0] as $url => $confirms) {
+            $html = $this->get($url)->assertOk()->assertSee($name)->getContent();
+            preg_match_all('/\son[a-z]+="([^"]*)"/', $html, $scripts);
+            $this->assertStringNotContainsString('alert(1)', implode("\n", $scripts[1]));
+            $this->assertSame($confirms, substr_count($html, 'onsubmit="return confirm(this.dataset.confirm)"'));
+        }
     }
 
     public function test_odd_filter_values_are_ignored(): void
     {
         $this->actingAs($this->admin());
 
-        $this->get('/admin/payments?period=999&tab=apa')->assertOk()->assertSee('Semua waktu');
-        $this->get('/admin/payments?q[]=x&period[]=7')->assertOk();
+        $this->get('/admin/payments?period=999&status=apa')->assertOk()->assertSee('Semua waktu');
+        $this->get('/admin/payments?q[]=x&period[]=7&status[]=x')->assertOk();
+        $this->get('/admin/tokens?q[]=x&period[]=7&tab[]=x')->assertOk();
         $this->get('/admin/users?q[]=x')->assertOk();
+    }
+
+    public function test_the_user_home_has_a_project_search(): void
+    {
+        $budi = $this->customer();
+        $this->actingAs($budi)->get('/dashboard')->assertOk()->assertDontSee('id="project-search"', false);
+
+        Project::create(['user_id' => $budi->id, 'workspace_id' => $budi->current_workspace_id, 'title' => "Kasir 'Warung' <b>", 'slug' => 'kasir', 'description' => 'x', 'prd_markdown' => '# PRD']);
+        $this->get('/dashboard')->assertOk()->assertSee('id="project-search"', false)->assertSee('Proyek tidak ditemukan')->assertDontSee('<b>', false);
+    }
+
+    public function test_the_projects_menu_opens_a_page_with_a_search(): void
+    {
+        $budi = $this->customer();
+        $siti = $this->customer(['name' => 'Siti', 'email' => 'siti@contoh.com'], 'Tim Siti');
+        foreach ([[$budi, 'Kasir Warung', 'kasir'], [$siti, 'Rahasia Siti', 'rahasia']] as [$owner, $title, $slug]) {
+            Project::create(['user_id' => $owner->id, 'workspace_id' => $owner->current_workspace_id, 'title' => $title, 'slug' => $slug, 'description' => 'x', 'prd_markdown' => '# PRD']);
+        }
+
+        $this->get('/dashboard/projects')->assertRedirect('/login');
+        $this->actingAs($budi)->get('/dashboard')->assertOk()->assertSee('href="/dashboard/projects"', false);
+        $this->get('/dashboard/projects')->assertOk()
+            ->assertSee('id="project-search"', false)
+            ->assertSee('Kasir Warung')
+            ->assertSee('Proyek tidak ditemukan')
+            ->assertDontSee('Rahasia Siti');
     }
 
     // ------------------------------------------------------------------
@@ -398,7 +447,7 @@ class AdminPanelTest extends TestCase
     public function test_the_users_page_lists_customers_but_not_admins(): void
     {
         $budi = $this->customer();
-        $this->payment($budi, 49000, 'Paket Populer', 150);
+        $this->payment($budi, 'popular');
         $this->customer(['name' => 'Gina Lestari', 'email' => 'gina@gmail.com', 'password' => null, 'google_id' => 'google-gina'], 'Tim Gina');
 
         $this->actingAs($this->admin());
@@ -423,8 +472,7 @@ class AdminPanelTest extends TestCase
         $this->actingAs($this->admin())->get('/admin/workspaces')
             ->assertOk()
             ->assertSee('Tim Budi')
-            ->assertSee('Budi Santoso')
-            ->assertSee('70');
+            ->assertSee('Budi Santoso');
     }
 
     public function test_the_projects_page_lists_projects_from_every_workspace(): void
@@ -459,35 +507,19 @@ class AdminPanelTest extends TestCase
     // Admin account
     // ------------------------------------------------------------------
 
-    public function test_admins_can_change_their_password_in_the_panel(): void
+    public function test_the_settings_page_only_shows_the_admin_account(): void
     {
         $admin = $this->admin();
+        $page = $this->actingAs($admin)->get('/admin/account')->assertOk()
+            ->assertSee('Pengaturan')->assertSee('Admin Ideora')->assertSee(self::ADMIN_EMAIL)->assertDontSee('kata sandi');
+        $this->assertStringNotContainsString('<input type="password"', $page->getContent());
 
-        $this->actingAs($admin)->from('/admin/account')->put(route('admin.password'), [
-            'current_password' => self::ADMIN_PASSWORD,
-            'password' => 'kata-sandi-baru',
-            'password_confirmation' => 'kata-sandi-baru',
-        ])->assertRedirect('/admin/account')->assertSessionHas('success');
-
-        $this->assertTrue(Hash::check('kata-sandi-baru', $admin->fresh()->password));
-    }
-
-    public function test_a_wrong_current_password_is_shown_on_the_account_page(): void
-    {
-        $admin = $this->admin();
-
-        $this->actingAs($admin)->from('/admin/account')->put(route('admin.password'), [
-            'current_password' => 'salah-total',
-            'password' => 'kata-sandi-baru',
-            'password_confirmation' => 'kata-sandi-baru',
-        ])->assertRedirect('/admin/account')->assertSessionHasErrorsIn('password', 'current_password');
-
-        $this->followRedirects($this->actingAs($admin)->from('/admin/account')->put(route('admin.password'), [
-            'current_password' => 'salah-total',
-            'password' => 'kata-sandi-baru',
-            'password_confirmation' => 'kata-sandi-baru',
-        ]))->assertSee('Kata sandi saat ini salah.');
-
+        // Neither the old address nor the form of normal users changes the account
+        $data = ['name' => 'Diganti', 'current_password' => self::ADMIN_PASSWORD, 'password' => 'kata-sandi-baru', 'password_confirmation' => 'kata-sandi-baru'];
+        $this->put('/admin/account/password', $data)->assertNotFound();
+        $this->put('/dashboard/profile/password', $data);
+        $this->put('/dashboard/profile/update', $data);
+        $this->assertSame('Admin Ideora', $admin->fresh()->name);
         $this->assertTrue(Hash::check(self::ADMIN_PASSWORD, $admin->fresh()->password));
     }
 

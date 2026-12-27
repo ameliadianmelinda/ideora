@@ -106,6 +106,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(WorkspaceTransaction::class);
     }
 
+    public function payments(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === self::ROLE_ADMIN;
@@ -117,5 +122,17 @@ class User extends Authenticatable implements MustVerifyEmail
     public function homePath(): string
     {
         return $this->isAdmin() ? '/admin' : '/dashboard';
+    }
+
+    /**
+     * Projects of every workspace the user is in, last changed first (Beranda and Proyek).
+     */
+    public function accessibleProjects(): \Illuminate\Database\Eloquent\Collection
+    {
+        return Project::whereIn('workspace_id', $this->workspaces->pluck('id'))
+            ->with(['techStacks', 'workspace'])
+            ->withCount('screens')
+            ->latest('updated_at')
+            ->get();
     }
 }

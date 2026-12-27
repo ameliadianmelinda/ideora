@@ -11,9 +11,8 @@
         $hasOtherWorkspaces = $authUser->workspaces->count() > 1;
         $tokenCost = 10;
         $tokenIcon = asset('assets/icon-images/emerald-icon.png');
-        $qrisImage = asset('assets/background-images/qris-test.png');
 
-        // Keys, prices and token amounts must match WorkspaceController::buyTokens
+        // Keys, prices and token amounts must match config/midtrans.php
         $tokenPacks = [
             [
                 'key' => 'starter',
@@ -44,96 +43,63 @@
             ],
         ];
         $packNames = collect($tokenPacks)->pluck('name', 'key')->all();
+
+        // Newest QR that is not paid yet, as far as the app knows. A QR lasts minutes, so a week back is plenty
+        $openPayment = \App\Models\Payment::where('user_id', $authUser->id)->where('status', 'pending')
+            ->where('expires_at', '>', now()->subWeek())->latest('id')->first();
     @endphp
 
-    {{-- Checkout (simulated QRIS): confirm modal -> 'loading' -> 'qris' -> 'verifying' -> 'success' -> POST pricing.buy --}}
+    {{-- Checkout: confirm modal -> payment.store asks Midtrans for a QR code and opens the payment page --}}
     <div class="lp-body mx-auto flex w-full max-w-6xl flex-col gap-8 pb-6"
         x-data="{
             showConfirmModal: false,
-            showQrisModal: false,
+            busy: false,
             selectedPackage: '',
             selectedPrice: '',
             selectedCredits: '',
-            step: 'loading',
             currentForm: null,
-            timers: [],
             packNames: @js($packNames),
+
+            // The QR page may have been closed right after paying: ask once, and show the new balance if it was paid
+            async init() {
+                const url = @js($openPayment ? route('payment.status', $openPayment) : null);
+                if (! url) return;
+                try {
+                    const response = await fetch(url, { headers: { 'Accept': 'application/json' } });
+                    const { status } = await response.json();
+                    if (status === 'settlement' && ! this.busy) window.location.reload();
+                } catch (e) {
+                    // No connection: the next visit asks again
+                }
+            },
 
             get selectedName() {
                 return this.packNames[this.selectedPackage] || this.selectedPackage;
             },
 
-            get isPaying() {
-                return this.step === 'verifying' || this.step === 'success';
-            },
-
             confirmPurchase(packageKey, price, credits, formElement) {
-                if (this.showQrisModal) return;
                 this.selectedPackage = packageKey;
                 this.selectedPrice = price;
                 this.selectedCredits = credits;
                 this.currentForm = formElement;
                 this.showConfirmModal = true;
-
-                // The QR poster (~1 MB) is lazy: start loading it only once someone is about to pay
-                const qrisImage = this.$refs && this.$refs.qrisImage;
-                if (qrisImage) qrisImage.loading = 'eager';
             },
 
-            schedule(delay, callback) {
-                this.timers.push(setTimeout(callback, delay));
+            // Midtrans needs a moment to make the QR code, so the button shows that it is working
+            pay() {
+                if (! this.currentForm || this.busy) return;
+                this.busy = true;
+                this.currentForm.submit();
             },
 
-            clearTimers() {
-                this.timers.forEach((id) => clearTimeout(id));
-                this.timers = [];
-            },
-
-            startPurchaseAfterConfirm() {
-                if (! this.currentForm || this.showQrisModal) return;
+            closeConfirm() {
+                if (this.busy) window.stop(); // Cancelled while the payment page was loading
+                this.busy = false;
                 this.showConfirmModal = false;
-                this.showQrisModal = true;
-                this.step = 'loading';
-
-                this.schedule(1000, () => {
-                    this.step = 'qris';
-                    this.schedule(3500, () => {
-                        this.step = 'verifying';
-                        this.schedule(1500, () => {
-                            this.step = 'success';
-                            this.schedule(1200, () => this.currentForm.submit());
-                        });
-                    });
-                });
-            },
-
-            cancelPurchase() {
-                if (this.isPaying) return;
-                this.clearTimers();
-                this.showQrisModal = false;
-            },
-
-            closeOnEscape() {
-                if (this.showConfirmModal) {
-                    this.showConfirmModal = false;
-                } else if (this.showQrisModal) {
-                    this.cancelPurchase();
-                }
-            },
-
-            resetCheckout() {
-                this.clearTimers();
-                this.showConfirmModal = false;
-                this.showQrisModal = false;
-                this.step = 'loading';
-            },
-
-            destroy() {
-                this.clearTimers();
             },
         }"
-        x-on:keydown.escape.window="closeOnEscape()"
-        x-on:pageshow.window="$event.persisted && resetCheckout()">
+        x-on:keydown.escape.window="closeConfirm()"
+        x-on:pageshow.window="if ($event.persisted) { busy = false; showConfirmModal = false }">
 
         <div class="@container relative isolate flex flex-col gap-8">
             {{-- Very subtle ambient light behind the header (same as Beranda) --}}
@@ -222,10 +188,11 @@
                                 </div>
                             </div>
 
-                            <form method="POST" action="{{ route('pricing.buy') }}" class="mt-auto"
+                            <form method="POST" action="{{ route('payment.store') }}" class="mt-auto"
                                 x-on:submit.prevent="confirmPurchase(@js($pack['key']), @js($pack['price']), @js($pack['tokens']), $el)">
                                 @csrf
                                 <input type="hidden" name="package" value="{{ $pack['key'] }}">
+                                <input type="hidden" name="workspace_id" value="{{ $targetWorkspace?->id }}">
                                 <x-dash.button type="submit" :variant="$pack['popular'] ? 'primary' : 'secondary'" :disabled="! $targetWorkspace" class="w-full">{{ $pack['cta'] }}</x-dash.button>
                             </form>
                         </div>
@@ -261,7 +228,7 @@
         {{-- Confirm purchase --}}
         <div x-show="showConfirmModal" x-transition.opacity.duration.200ms style="display: none;"
             class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-            <div class="absolute inset-0" x-on:click="showConfirmModal = false" aria-hidden="true"></div>
+            <div class="absolute inset-0" x-on:click="closeConfirm()" aria-hidden="true"></div>
 
             <div x-show="showConfirmModal"
                 x-transition:enter="transition duration-200 ease-out"
@@ -275,7 +242,6 @@
                 class="relative flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#100f1b] shadow-2xl">
                 <div class="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 px-6 py-4">
                     <h2 id="pricing-confirm-title" class="lp-heading-font text-lg font-medium text-white">Konfirmasi pembelian</h2>
-                    <x-dash.button variant="ghost" size="icon" icon="x" aria-label="Tutup" x-on:click="showConfirmModal = false" />
                 </div>
 
                 <div class="custom-scrollbar min-h-0 overflow-y-auto p-6">
@@ -304,90 +270,8 @@
                 </div>
 
                 <div class="flex shrink-0 justify-end gap-2 border-t border-white/5 px-6 py-4">
-                    <x-dash.button x-on:click="showConfirmModal = false">Batal</x-dash.button>
-                    <x-dash.button variant="primary" icon="qr" x-on:click="startPurchaseAfterConfirm()">Lanjut bayar</x-dash.button>
-                </div>
-            </div>
-        </div>
-
-        {{-- QRIS payment --}}
-        <div x-show="showQrisModal" x-transition.opacity.duration.200ms style="display: none;"
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-            <div class="absolute inset-0" x-on:click="cancelPurchase()" aria-hidden="true"></div>
-
-            <div x-show="showQrisModal"
-                x-transition:enter="transition duration-200 ease-out"
-                x-transition:enter-start="translate-y-2 scale-95 opacity-0"
-                x-transition:enter-end="translate-y-0 scale-100 opacity-100"
-                x-transition:leave="transition duration-150 ease-in"
-                x-transition:leave-start="scale-100 opacity-100"
-                x-transition:leave-end="scale-95 opacity-0"
-                x-trap="showQrisModal"
-                tabindex="-1"
-                role="dialog" aria-modal="true" aria-labelledby="pricing-qris-title"
-                class="relative flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#100f1b] shadow-2xl">
-                <div class="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 px-5 py-4">
-                    <div class="min-w-0">
-                        <h2 id="pricing-qris-title" class="lp-heading-font text-lg font-medium text-white">Bayar dengan QRIS</h2>
-                        <p class="mt-0.5 truncate text-xs text-zinc-400" x-text="selectedName + ' · ' + selectedCredits + ' token'"></p>
-                    </div>
-                    <x-dash.button variant="ghost" size="icon" icon="x" aria-label="Batalkan pembayaran" x-show="! isPaying" x-on:click="cancelPurchase()" />
-                </div>
-
-                <div class="custom-scrollbar min-h-0 overflow-y-auto p-5">
-                    {{-- Preparing the invoice --}}
-                    <div x-show="step === 'loading'" role="status" class="flex flex-col items-center gap-4 py-10 text-center">
-                        <svg class="h-9 w-9 animate-spin text-violet-400" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
-                            <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                        </svg>
-                        <div>
-                            <p class="text-sm font-medium text-white">Menyiapkan kode QRIS</p>
-                            <p class="mt-1 text-xs text-zinc-400">Menghubungkan ke payment gateway...</p>
-                        </div>
-                    </div>
-
-                    {{-- QR code, verification and paid state --}}
-                    <div x-show="step !== 'loading'" style="display: none;" class="flex flex-col gap-4">
-                        <div class="flex items-baseline justify-between gap-3">
-                            <span class="text-xs text-zinc-400">Total bayar</span>
-                            <span class="lp-heading-font text-xl font-semibold tabular-nums text-white" x-text="selectedPrice"></span>
-                        </div>
-
-                        <div class="relative overflow-hidden rounded-xl bg-white">
-                            <img x-ref="qrisImage" src="{{ $qrisImage }}" width="1136" height="1600" loading="lazy" decoding="async" alt="Kode QRIS pembayaran ideora"
-                                class="mx-auto block h-auto max-h-[50dvh] w-auto max-w-full transition duration-500"
-                                x-bind:class="step === 'verifying' || step === 'success' ? 'opacity-20 blur-[1px]' : ''">
-
-                            <div x-show="step === 'verifying'" x-transition.opacity style="display: none;" class="absolute inset-0 flex items-center justify-center">
-                                <svg class="h-10 w-10 animate-spin text-violet-600" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
-                                    <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V0C5.373 0 0 5.373 0 12h4z"></path>
-                                </svg>
-                            </div>
-
-                            <div x-show="step === 'success'" x-transition.opacity style="display: none;" class="absolute inset-0 flex flex-col items-center justify-center">
-                                <span class="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/30">
-                                    <x-dash.icon name="check" class="h-9 w-9" stroke="3" />
-                                </span>
-                                <span class="mt-3 text-sm font-semibold uppercase tracking-wider text-emerald-600">Lunas</span>
-                            </div>
-                        </div>
-
-                        <div class="flex flex-col items-center gap-1.5 text-center" aria-live="polite">
-                            <x-dash.badge variant="amber" dot class="animate-pulse" x-show="step === 'qris'">Menunggu pembayaran</x-dash.badge>
-                            <x-dash.badge variant="violet" dot class="animate-pulse" x-show="step === 'verifying'" style="display: none;">Memverifikasi pembayaran</x-dash.badge>
-                            <x-dash.badge variant="emerald" dot x-show="step === 'success'" style="display: none;">Pembayaran berhasil</x-dash.badge>
-
-                            <p x-show="step === 'qris'" class="text-xs leading-relaxed text-zinc-400">Scan kode di atas pakai aplikasi e-wallet atau m-banking kamu.</p>
-                            <p x-show="step === 'verifying'" style="display: none;" class="text-xs leading-relaxed text-zinc-400">Sebentar ya, pembayaranmu sedang dicek.</p>
-                            <p x-show="step === 'success'" style="display: none;" class="text-xs leading-relaxed text-emerald-300">
-                                <span x-text="'+' + selectedCredits"></span> token sedang ditambahkan ke {{ $targetWorkspace?->name }}...
-                            </p>
-                        </div>
-
-                        <x-dash.button x-show="step === 'qris'" :href="$qrisImage" download="ideora-QRIS.png" icon="download" class="w-full">Unduh kode QRIS</x-dash.button>
-                    </div>
+                    <x-dash.button x-on:click="closeConfirm()">Batal</x-dash.button>
+                    <x-dash.button variant="primary" icon="qr" x-bind:disabled="busy" x-on:click="pay()"><span x-text="busy ? 'Menyiapkan QR...' : 'Lanjut bayar'">Lanjut bayar</span></x-dash.button>
                 </div>
             </div>
         </div>

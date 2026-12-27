@@ -85,7 +85,7 @@
                                         @else
                                             <div class="flex items-center gap-2">
                                                 <x-dash.badge variant="amber" dot>Belum</x-dash.badge>
-                                                <form action="{{ route('admin.users.verify-email', $member->id) }}" method="POST" onsubmit="return confirm('Verifikasi email {{ $member->email }} secara manual?')">
+                                                <form action="{{ route('admin.users.verify-email', $member->id) }}" method="POST" data-confirm="Verifikasi email {{ $member->email }} secara manual?" onsubmit="return confirm(this.dataset.confirm)">
                                                     @csrf
                                                     <button type="submit" title="Verifikasi email sekarang" class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 hover:bg-emerald-500/20 transition">
                                                         <x-dash.icon name="check" class="h-3 w-3" /> Verif
@@ -100,45 +100,8 @@
                                     <td class="{{ $td }} whitespace-nowrap text-zinc-400">{{ $member->created_at->format('d M Y') }}</td>
                                     <td class="{{ $td }} whitespace-nowrap text-right">
                                         <div class="flex items-center justify-end gap-1.5">
-                                            {{-- Tombol Beri Token --}}
-                                            <button type="button" onclick="document.getElementById('modal-grant-{{ $member->id }}').showModal()" class="inline-flex h-8 items-center gap-1 rounded-lg border border-violet-500/20 bg-violet-500/10 px-2.5 text-xs font-medium text-violet-300 transition hover:bg-violet-500/20" title="Beri token bonus ke pengguna ini">
-                                                <x-dash.icon name="gem" class="h-3.5 w-3.5" />
-                                                <span>+ Token</span>
-                                            </button>
-
-                                            {{-- Modal Beri Token --}}
-                                            <dialog id="modal-grant-{{ $member->id }}" class="m-auto rounded-2xl border border-white/10 bg-[#100f1b] p-6 text-white max-w-md w-full shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-xs">
-                                                <form action="{{ route('admin.users.grant-tokens', $member->id) }}" method="POST" class="space-y-4 text-left">
-                                                    @csrf
-                                                    <div class="flex items-center justify-between border-b border-white/5 pb-3">
-                                                        <div>
-                                                            <h3 class="text-base font-semibold text-white">Beri Token Bonus</h3>
-                                                            <p class="text-xs text-zinc-400">Untuk {{ $member->name }} ({{ $member->email }})</p>
-                                                        </div>
-                                                        <button type="button" onclick="document.getElementById('modal-grant-{{ $member->id }}').close()" class="text-zinc-500 hover:text-white">
-                                                            <x-dash.icon name="x" class="h-4 w-4" />
-                                                        </button>
-                                                    </div>
-
-                                                    <div>
-                                                        <label class="mb-1 block text-xs font-medium text-zinc-300">Jumlah Token</label>
-                                                        <input type="number" name="amount" value="50" min="1" max="10000" required class="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white focus:border-violet-500 focus:outline-none">
-                                                    </div>
-
-                                                    <div>
-                                                        <label class="mb-1 block text-xs font-medium text-zinc-300">Alasan / Catatan (dikirim ke user)</label>
-                                                        <input type="text" name="reason" placeholder="Contoh: Bonus apresiasi / kompensasi" class="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-zinc-600 focus:border-violet-500 focus:outline-none">
-                                                    </div>
-
-                                                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-white/5">
-                                                        <button type="button" onclick="document.getElementById('modal-grant-{{ $member->id }}').close()" class="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-white/5">Batal</button>
-                                                        <button type="submit" class="rounded-lg bg-violet-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-violet-500">Kirim Token</button>
-                                                    </div>
-                                                </form>
-                                            </dialog>
-
                                             {{-- Jadikan Admin --}}
-                                            <form action="{{ route('admin.users.toggle-role', $member->id) }}" method="POST" onsubmit="return confirm('Jadikan {{ $member->name }} sebagai Admin platform?')">
+                                            <form action="{{ route('admin.users.toggle-role', $member->id) }}" method="POST" data-confirm="Jadikan {{ $member->name }} sebagai Admin platform?" onsubmit="return confirm(this.dataset.confirm)">
                                                 @csrf
                                                 <button type="submit" class="inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-medium text-zinc-300 transition hover:bg-white/[0.08]" title="Angkat menjadi Admin">
                                                     <x-dash.icon name="shield" class="h-3.5 w-3.5" />
@@ -146,7 +109,7 @@
                                             </form>
 
                                             {{-- Hapus Pengguna --}}
-                                            <form action="{{ route('admin.users.delete', $member->id) }}" method="POST" onsubmit="return confirm('PERINGATAN: Hapus akun {{ $member->name }} beserta seluruh datanya? Tindakan ini tidak dapat dibatalkan.')">
+                                            <form action="{{ route('admin.users.delete', $member->id) }}" method="POST" data-confirm="PERINGATAN: Hapus akun {{ $member->name }} beserta seluruh datanya? Tindakan ini tidak dapat dibatalkan." onsubmit="return confirm(this.dataset.confirm)">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="inline-flex h-8 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 px-2 text-red-300 transition hover:bg-red-500/20" title="Hapus pengguna">

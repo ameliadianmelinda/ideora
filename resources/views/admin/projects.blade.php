@@ -76,7 +76,7 @@
                                     <td class="{{ $td }} text-right">
                                         <div class="flex items-center justify-end gap-1.5">
                                             <x-dash.button size="sm" variant="ghost" :href="route('projects.share', $project->slug)" icon="external" target="_blank" rel="noopener">PRD</x-dash.button>
-                                            <form action="{{ route('admin.projects.delete', $project->id) }}" method="POST" onsubmit="return confirm('Hapus proyek \'{{ $project->title }}\'? Tindakan ini tidak dapat dibatalkan.')">
+                                            <form action="{{ route('admin.projects.delete', $project->id) }}" method="POST" data-confirm="Hapus proyek '{{ $project->title }}'? Tindakan ini tidak dapat dibatalkan." onsubmit="return confirm(this.dataset.confirm)">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="inline-flex h-8 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 px-2 text-red-300 transition hover:bg-red-500/20" title="Hapus proyek">

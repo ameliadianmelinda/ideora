@@ -237,6 +237,37 @@ class EmailVerificationTest extends TestCase
         $this->assertSame('rejected', $invite->fresh()->invitation_status);
     }
 
+    public function test_an_invitation_can_only_be_answered_once(): void
+    {
+        $owner = $this->emailUser(['email' => 'owner@gmail.com', 'email_verified_at' => now()]);
+        $workspace = $this->withWorkspace($owner);
+        $friend = $this->emailUser(['email' => 'teman@gmail.com', 'email_verified_at' => now()]);
+        $this->withWorkspace($friend);
+        $invite = fn () => $this->actingAs($owner->fresh())->post('/dashboard/workspaces/invite', ['email' => 'teman@gmail.com'])->assertSessionHas('success');
+        $answer = fn (Inbox $message, string $response) => $this->actingAs($friend->fresh())->from('/dashboard/inbox')->post("/dashboard/inbox/invitation/{$message->id}/respond", ['response' => $response]);
+        $joined = fn () => $friend->fresh()->workspaces()->whereKey($workspace->id)->exists();
+
+        $invite();
+        $first = Inbox::where('type', 'invitation')->sole();
+        $answer($first, 'accepted')->assertSessionHas('success');
+        $this->assertTrue($joined());
+
+        // Removed by the owner: the old invitation does not open the door again
+        $this->actingAs($owner->fresh())->post("/dashboard/workspaces/kick/{$friend->id}")->assertSessionHas('success');
+        $answer($first, 'accepted')->assertSessionHas('error');
+        $this->assertFalse($joined());
+
+        // A new invitation does; a rejected one stays rejected
+        $invite();
+        $second = Inbox::where('type', 'invitation')->latest('id')->first();
+        $answer($second, 'rejected')->assertSessionHas('success');
+        $answer($second, 'accepted')->assertSessionHas('error');
+        $this->assertFalse($joined());
+        $invite();
+        $answer(Inbox::where('type', 'invitation')->latest('id')->first(), 'accepted')->assertSessionHas('success');
+        $this->assertTrue($joined());
+    }
+
     // ------------------------------------------------------------------
     // Google claims
     // ------------------------------------------------------------------

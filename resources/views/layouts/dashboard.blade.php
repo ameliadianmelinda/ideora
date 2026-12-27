@@ -148,7 +148,6 @@
             kickMemberModalOpen: false,
             kickMemberUrl: '',
             kickMemberName: '',
-            darkMode: document.documentElement.dataset.theme !== 'light',
             init() {
                 if (this.sidebarOpen && ! this.sidebarRemembered()) this.sidebarOpen = false;
                 // First-paint marker from the <head> script; the sidebar's :class takes over from here
@@ -198,7 +197,6 @@
         }"
         x-init="checkSize()"
         @resize.window="checkSize()"
-        @ideora:theme.window="darkMode = $event.detail !== 'light'"
         @keydown.escape.window="closeTopLayer()"
         class="lp-body h-dvh overflow-hidden bg-zinc-950 text-white antialiased"
     >
@@ -336,15 +334,21 @@
 
                     <p class="px-2.5 pb-1.5 pt-5 text-[11px] font-medium uppercase tracking-wider text-zinc-400">Workspace</p>
                     <ul class="flex flex-col gap-0.5">
-                        {{-- Projects accordion: open on project pages and on /dashboard/new --}}
+                        {{-- Opens the Proyek page; the arrow unfolds the quick list (open on project pages and on /dashboard/new) --}}
                         <li x-data="{ open: @js($inProjects) }">
-                            <button type="button" @click="open = ! open" :aria-expanded="open" aria-controls="sidebar-projects-panel" class="{{ $navItem }} {{ $inProjects ? 'font-medium text-white hover:bg-white/[0.04]' : $navItemOff }}">
-                                <x-dash.icon name="folder" :class="$inProjects ? $navIconOn : $navIconOff" />
-                                <span class="min-w-0 flex-1 truncate">Proyek</span>
-                                <span class="inline-flex shrink-0 text-zinc-500 transition-transform duration-200" :class="open ? 'rotate-90' : ''" aria-hidden="true">
-                                    <x-dash.icon name="chevron-right" class="h-3.5 w-3.5" />
-                                </span>
-                            </button>
+                            @php $onProjectsPage = $activeId === 'projects'; @endphp
+                            <div class="relative">
+                                <a href="/dashboard/projects" wire:navigate @if ($onProjectsPage) aria-current="page" @endif class="{{ $navItem }} pr-11 {{ $onProjectsPage ? $navItemOn : ($inProjects ? 'font-medium text-white hover:bg-white/[0.04]' : $navItemOff) }}">
+                                    @if ($onProjectsPage)<span class="{{ $navIndicator }}" aria-hidden="true"></span>@endif
+                                    <x-dash.icon name="folder" :class="$onProjectsPage || $inProjects ? $navIconOn : $navIconOff" />
+                                    <span class="min-w-0 flex-1 truncate">Proyek</span>
+                                </a>
+                                <button type="button" @click="open = ! open" :aria-expanded="open" aria-controls="sidebar-projects-panel" aria-label="Daftar proyek di menu" class="absolute inset-y-0 right-0 inline-flex w-10 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/[0.06] hover:text-white">
+                                    <span class="inline-flex transition-transform duration-200" :class="open ? 'rotate-90' : ''" aria-hidden="true">
+                                        <x-dash.icon name="chevron-right" class="h-3.5 w-3.5" />
+                                    </span>
+                                </button>
+                            </div>
                             <div id="sidebar-projects-panel" x-show="open" x-collapse.duration.200ms @unless ($inProjects) style="display: none;" @endunless>
                                 <livewire:sidebar-projects :current-slug="request()->segment(3)" />
                             </div>
@@ -459,7 +463,7 @@
                     <nav aria-label="Breadcrumb" class="min-w-0 flex-1">
                         <ol class="flex min-w-0 items-center gap-1.5 text-sm">
                             @if ($inProjects)
-                                <li class="shrink-0 text-zinc-400">Proyek</li>
+                                <li class="shrink-0"><a href="/dashboard/projects" wire:navigate class="text-zinc-400 transition-colors hover:text-white">Proyek</a></li>
                                 <li class="shrink-0 text-zinc-600" aria-hidden="true"><x-dash.icon name="chevron-right" class="h-3.5 w-3.5" /></li>
                             @endif
                             <li @class(['min-w-0 truncate font-medium text-white', 'md:sr-only' => ! $inProjects]) aria-current="page">@yield('page_title', 'Dashboard')</li>
@@ -495,12 +499,12 @@
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="settings-modal-title"
-                class="{{ $modalPanel }} max-w-xl sm:h-[36rem]"
+                class="{{ $modalPanel }} max-w-xl"
             >
                 <div class="{{ $modalHead }}">
                     <div class="min-w-0">
                         <h2 id="settings-modal-title" class="{{ $modalTitle }}">Pengaturan</h2>
-                        <p class="mt-1 text-sm text-zinc-400">Atur profil, mesin AI, dan cara masuk ke akunmu.</p>
+                        <p class="mt-1 text-sm text-zinc-400">Atur nama dan cara masuk ke akunmu.</p>
                     </div>
                     <button type="button" @click="settingsModalOpen = false" class="{{ $closeBtn }}" aria-label="Tutup pengaturan">
                         <x-dash.icon name="x" class="h-4 w-4" />
@@ -508,14 +512,10 @@
                 </div>
 
                 <div class="shrink-0 px-5 pt-4 sm:px-6">
-                    <div role="tablist" aria-label="Bagian pengaturan" class="{{ $tabList }} grid-cols-3">
+                    <div role="tablist" aria-label="Bagian pengaturan" class="{{ $tabList }} grid-cols-2">
                         <button type="button" role="tab" id="settings-tab-general" aria-controls="settings-panel-general" :aria-selected="activeSettingsTab === 'general'" @click="activeSettingsTab = 'general'" class="{{ $tabBtn }}" :class="activeSettingsTab === 'general' ? @js($tabOn) : @js($tabOff)">
                             <x-dash.icon name="user" class="h-3.5 w-3.5 shrink-0" />
                             <span class="truncate">Profil</span>
-                        </button>
-                        <button type="button" role="tab" id="settings-tab-api" aria-controls="settings-panel-api" :aria-selected="activeSettingsTab === 'api'" @click="activeSettingsTab = 'api'" class="{{ $tabBtn }}" :class="activeSettingsTab === 'api' ? @js($tabOn) : @js($tabOff)">
-                            <x-dash.icon name="bot" class="h-3.5 w-3.5 shrink-0" />
-                            <span class="truncate">Mesin AI</span>
                         </button>
                         <button type="button" role="tab" id="settings-tab-account" aria-controls="settings-panel-account" :aria-selected="activeSettingsTab === 'account'" @click="activeSettingsTab = 'account'" class="{{ $tabBtn }}" :class="activeSettingsTab === 'account' ? @js($tabOn) : @js($tabOff)">
                             <x-dash.icon name="lock" class="h-3.5 w-3.5 shrink-0" />
@@ -546,72 +546,6 @@
                             />
                             <p id="settings-name-help" class="mt-1.5 text-xs text-zinc-400">Nama ini terlihat oleh anggota lain di workspace-mu.</p>
                         </form>
-
-                        {{-- Language and theme have no effect yet: shown honestly as "Segera hadir" --}}
-                        <section aria-labelledby="settings-appearance-title" class="{{ $listBox }}">
-                            <div class="flex items-start justify-between gap-3 px-4 py-3">
-                                <div class="min-w-0">
-                                    <h3 id="settings-appearance-title" class="{{ $sectionTitle }}">Tampilan</h3>
-                                    <p class="{{ $sectionDesc }}">Pilih tema gelap atau terang. Bahasa lain segera hadir.</p>
-                                </div>
-                            </div>
-                            <div class="flex items-center justify-between gap-3 px-4 py-3">
-                                <label for="settings-language" class="text-sm text-zinc-300">Bahasa</label>
-                                <select id="settings-language" disabled class="w-40 cursor-not-allowed rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-sm text-zinc-400 opacity-70">
-                                    <option value="id" selected>Bahasa Indonesia</option>
-                                    <option value="en">English (US)</option>
-                                </select>
-                            </div>
-                            <div class="flex items-center justify-between gap-3 px-4 py-3">
-                                <span id="settings-theme-label" class="text-sm text-zinc-300">Tema gelap</span>
-                                <button
-                                    type="button"
-                                    role="switch"
-                                    onclick="window.ideoraToggleTheme()"
-                                    :aria-checked="darkMode"
-                                    aria-labelledby="settings-theme-label"
-                                    class="inline-flex h-5 w-9 shrink-0 items-center rounded-full border p-0.5 transition-colors"
-                                    :class="darkMode ? 'border-violet-500/40 bg-violet-500/30' : 'border-white/10 bg-white/20'"
-                                >
-                                    <span class="h-3.5 w-3.5 rounded-full bg-white transition-transform" :class="darkMode ? 'translate-x-4' : 'translate-x-0'"></span>
-                                </button>
-                            </div>
-                        </section>
-                    </div>
-
-                    {{-- Tab: Mesin AI --}}
-                    <div id="settings-panel-api" role="tabpanel" aria-labelledby="settings-tab-api" x-show="activeSettingsTab === 'api'" class="space-y-6" style="display: none;">
-                        <section aria-labelledby="settings-ai-title">
-                            <h3 id="settings-ai-title" class="{{ $sectionTitle }}">Mesin AI</h3>
-                            <p class="{{ $sectionDesc }}">Dipakai untuk menyusun PRD, tech stack, skema database, dan roadmap proyekmu.</p>
-
-                            <div class="mt-3 space-y-3">
-                                <div class="flex items-start gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-4">
-                                    <span class="{{ $iconTile }} border-violet-500/25 bg-violet-500/10 text-violet-200"><x-dash.icon name="sparkles" class="h-4 w-4" /></span>
-                                    <div class="min-w-0 flex-1">
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            <p class="text-sm font-medium text-white">ideora AI</p>
-                                            <x-dash.badge variant="emerald" dot>Aktif</x-dash.badge>
-                                        </div>
-                                        <p class="mt-1 text-xs leading-relaxed text-zinc-400">Mesin bawaan untuk semua proyek. Setiap proses AI memakai token dari workspace yang sedang aktif.</p>
-                                    </div>
-                                </div>
-
-                                {{-- Custom API keys are not built yet: an honest "Segera hadir" note, without mock controls --}}
-                                <div class="rounded-xl border border-dashed border-white/10 p-4">
-                                    <div class="flex items-start gap-3">
-                                        <span class="{{ $iconTile }} border-white/10 bg-white/[0.04] text-zinc-400"><x-dash.icon name="key" class="h-4 w-4" /></span>
-                                        <div class="min-w-0 flex-1">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <p class="text-sm font-medium text-white">Pakai API key sendiri</p>
-                                                <x-dash.badge variant="violet">Segera hadir</x-dash.badge>
-                                            </div>
-                                            <p class="mt-1 text-xs leading-relaxed text-zinc-400">Nanti kamu bisa memakai API key Gemini, OpenAI, atau 9router milikmu sendiri. Selama fitur ini belum aktif, semua proses tetap lewat ideora AI dan memakai token workspace.</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </section>
                     </div>
 
                     {{-- Tab: Akun (how the user signs in) --}}
@@ -695,30 +629,21 @@
                                 {{-- Lets password managers save the new password for the right account --}}
                                 <input type="email" value="{{ $user->email }}" autocomplete="username" readonly hidden>
 
-                                @if ($hasPassword)
-                                    <div>
-                                        <label for="settings-current-password" class="{{ $label }}">Kata sandi saat ini</label>
-                                        <input id="settings-current-password" type="password" name="current_password" required autocomplete="current-password" maxlength="255" @if ($passwordErrors->has('current_password')) aria-invalid="true" aria-describedby="settings-current-password-error" autofocus @endif class="{{ $input }}">
-                                        @error('current_password', 'password')
-                                            <p id="settings-current-password-error" class="mt-1 text-xs text-red-400">{{ $message }}</p>
-                                        @enderror
-                                    </div>
-                                @endif
                                 <div>
                                     <label for="settings-new-password" class="{{ $label }}">Kata sandi baru</label>
-                                    <input id="settings-new-password" type="password" name="password" required minlength="8" maxlength="255" autocomplete="new-password" aria-describedby="settings-new-password-help{{ $passwordErrors->has('password') ? ' settings-new-password-error' : '' }}" @if ($passwordErrors->has('password')) aria-invalid="true" @endif @if ($passwordErrors->has('password') && ! $passwordErrors->has('current_password')) autofocus @endif class="{{ $input }}">
+                                    <input id="settings-new-password" type="password" name="password" required minlength="8" maxlength="255" autocomplete="new-password" aria-describedby="settings-new-password-help{{ $passwordErrors->has('password') ? ' settings-new-password-error' : '' }}" @if ($passwordErrors->has('password')) aria-invalid="true" autofocus @endif class="{{ $input }}">
                                     <p id="settings-new-password-help" class="mt-1 text-xs text-zinc-400">Minimal 8 karakter.</p>
                                     @error('password', 'password')
                                         <p id="settings-new-password-error" class="mt-1 text-xs text-red-400">{{ $message }}</p>
                                     @enderror
                                 </div>
                                 <div>
-                                    <label for="settings-confirm-password" class="{{ $label }}">Ulangi kata sandi baru</label>
+                                    <label for="settings-confirm-password" class="{{ $label }}">Konfirmasi kata sandi baru</label>
                                     <input id="settings-confirm-password" type="password" name="password_confirmation" required maxlength="255" autocomplete="new-password" class="{{ $input }}">
                                 </div>
                                 <div class="flex justify-end pt-1">
                                     <x-dash.button type="submit" variant="primary" size="sm" icon="lock" x-bind:disabled="busy">
-                                        <span x-text="busy ? 'Menyimpan…' : @js($hasPassword ? 'Simpan kata sandi' : 'Buat kata sandi')">{{ $hasPassword ? 'Simpan kata sandi' : 'Buat kata sandi' }}</span>
+                                        <span x-text="busy ? 'Menyimpan…' : @js($hasPassword ? 'Perbarui kata sandi' : 'Buat kata sandi')">{{ $hasPassword ? 'Perbarui kata sandi' : 'Buat kata sandi' }}</span>
                                     </x-dash.button>
                                 </div>
                             </form>
@@ -726,11 +651,8 @@
                     </div>
                 </div>
 
-                <div class="{{ $modalFoot }}">
-                    <x-dash.button variant="secondary" x-on:click="settingsModalOpen = false">
-                        <span x-text="activeSettingsTab === 'general' ? 'Batal' : 'Tutup'">Batal</span>
-                    </x-dash.button>
-                    <x-dash.button type="submit" form="profile-update-form" variant="primary" x-show="activeSettingsTab === 'general'" x-bind:disabled="saving">
+                <div class="{{ $modalFoot }}" x-show="activeSettingsTab === 'general'">
+                    <x-dash.button type="submit" form="profile-update-form" variant="primary" x-bind:disabled="saving">
                         <span x-text="saving ? 'Menyimpan…' : 'Simpan'">Simpan</span>
                     </x-dash.button>
                 </div>
@@ -748,9 +670,6 @@
                             <h2 id="create-workspace-title" class="{{ $modalTitle }}">Workspace baru</h2>
                             <p class="mt-1 text-sm text-zinc-400">Pisahkan proyek dan kolaborasi tim di workspace sendiri.</p>
                         </div>
-                        <button type="button" @click="createWorkspaceModalOpen = false" class="{{ $closeBtn }}" aria-label="Tutup">
-                            <x-dash.icon name="x" class="h-4 w-4" />
-                        </button>
                     </div>
 
                     <div class="{{ $modalBody }}">
@@ -1009,9 +928,6 @@
                     </div>
                 </div>
 
-                <div class="{{ $modalFoot }}">
-                    <x-dash.button variant="secondary" x-on:click="manageWorkspaceModalOpen = false">Tutup</x-dash.button>
-                </div>
             </div>
         </div>
 
@@ -1164,9 +1080,8 @@
                     </div>
                 </div>
 
-                <div class="{{ $modalFoot }}">
-                    <x-dash.button variant="secondary" x-on:click="helpModalOpen = false">Tutup</x-dash.button>
-                    <x-dash.button type="submit" form="help-ask-form" variant="primary" icon="send" x-show="activeHelpTab === 'ask' && ! sent" x-bind:disabled="sending" style="display: none;">
+                <div class="{{ $modalFoot }}" x-show="activeHelpTab === 'ask' && ! sent" style="display: none;">
+                    <x-dash.button type="submit" form="help-ask-form" variant="primary" icon="send" x-bind:disabled="sending">
                         <span x-text="sending ? 'Mengirim…' : 'Kirim'">Kirim</span>
                     </x-dash.button>
                 </div>
@@ -1188,9 +1103,6 @@
                                     <p id="delete-workspace-desc" class="mt-1 text-sm leading-relaxed text-zinc-400">Workspace <strong class="font-medium text-white">{{ $currentWorkspace->name ?? '' }}</strong> beserta semua proyek, skema database, tech stack, riwayat transaksi, dan saldo tokennya akan dihapus permanen. Tindakan ini tidak bisa dibatalkan.</p>
                                 </div>
                             </div>
-                            <button type="button" @click="deleteWorkspaceModalOpen = false; deleteConfirmText = ''" class="{{ $closeBtn }}" aria-label="Tutup">
-                                <x-dash.icon name="x" class="h-4 w-4" />
-                            </button>
                         </div>
 
                         <div class="{{ $modalBody }}">
@@ -1230,9 +1142,6 @@
                                     <p id="cancel-invite-desc" class="mt-1 text-sm leading-relaxed text-zinc-400">Undangan untuk <strong class="font-medium text-white" x-text="cancelInviteName"></strong> akan dibatalkan, jadi dia tidak bisa bergabung lewat undangan ini lagi.</p>
                                 </div>
                             </div>
-                            <button type="button" @click="cancelInviteModalOpen = false; cancelInviteId = null" class="{{ $closeBtn }}" aria-label="Tutup">
-                                <x-dash.icon name="x" class="h-4 w-4" />
-                            </button>
                         </div>
 
                         <div class="{{ $modalFoot }}">
@@ -1257,9 +1166,6 @@
                                     <p id="kick-member-desc" class="mt-1 text-sm leading-relaxed text-zinc-400"><strong class="font-medium text-white" x-text="kickMemberName"></strong> akan kehilangan akses ke semua proyek di workspace <strong class="font-medium text-white">{{ $currentWorkspace->name ?? '' }}</strong>. Kamu bisa mengundangnya lagi kapan saja.</p>
                                 </div>
                             </div>
-                            <button type="button" @click="kickMemberModalOpen = false" class="{{ $closeBtn }}" aria-label="Tutup">
-                                <x-dash.icon name="x" class="h-4 w-4" />
-                            </button>
                         </div>
 
                         <div class="{{ $modalFoot }}">
@@ -1284,9 +1190,6 @@
                                     <p id="leave-workspace-desc" class="mt-1 text-sm leading-relaxed text-zinc-400">Kamu akan kehilangan akses ke semua proyek di <strong class="font-medium text-white">{{ $currentWorkspace->name ?? 'workspace ini' }}</strong>. Untuk bergabung lagi, pemiliknya perlu mengundangmu kembali.</p>
                                 </div>
                             </div>
-                            <button type="button" @click="leaveWorkspaceModalOpen = false" class="{{ $closeBtn }}" aria-label="Tutup">
-                                <x-dash.icon name="x" class="h-4 w-4" />
-                            </button>
                         </div>
 
                         <div class="{{ $modalFoot }}">
