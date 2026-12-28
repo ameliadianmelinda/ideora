@@ -542,6 +542,39 @@ class AuthTest extends TestCase
         Notification::assertSentToTimes($user, ResetPassword::class, 1);
     }
 
+    public function test_someone_who_signed_up_with_email_can_reset_the_password_from_the_emailed_link(): void
+    {
+        Notification::fake();
+
+        $this->post('/daftar', [
+            'name' => 'Siti', 'email' => 'siti@contoh.com',
+            'password' => 'sandiLama123', 'password_confirmation' => 'sandiLama123',
+        ])->assertRedirect('/dashboard');
+        $this->post('/logout');
+        $this->assertGuest();
+
+        $user = User::where('email', 'siti@contoh.com')->firstOrFail();
+        $this->post('/lupa-kata-sandi', ['email' => 'siti@contoh.com'])->assertSessionHas('status');
+
+        $link = null;
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user, &$link) {
+            $link = $notification->toMail($user)->actionUrl;
+
+            return true;
+        });
+
+        $this->get($link)->assertOk();
+        $this->post('/reset-kata-sandi', [
+            'token' => basename(parse_url($link, PHP_URL_PATH)), 'email' => 'siti@contoh.com',
+            'password' => 'sandiBaru456', 'password_confirmation' => 'sandiBaru456',
+        ])->assertRedirect('/login');
+
+        $this->post('/login', ['email' => 'siti@contoh.com', 'password' => 'sandiLama123'])->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->post('/login', ['email' => 'siti@contoh.com', 'password' => 'sandiBaru456'])->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_reset_email_is_in_indonesian_and_links_to_reset_kata_sandi(): void
     {
         Notification::fake();
@@ -569,11 +602,10 @@ class AuthTest extends TestCase
         $this->assertSame('Salam, Tim Ideora', $mail->salutation);
         $this->assertTrue(Password::broker()->tokenExists($user, $sent->token));
 
-        // Ideora's own design, without the Laravel name or logo of the default template
+        // Ideora's own design, without images or the Laravel name of the default template
         $html = (string) $mail->render();
         $this->assertStringContainsString('href="' . e($mail->actionUrl) . '"', $html);
-        $this->assertStringContainsString('/public/assets/icon-images/ideora.png"', $html);
-        $this->assertStringNotContainsString('src="data:', $html, 'An embedded image shows up as an attachment in Gmail');
+        $this->assertStringNotContainsString('<img', $html, 'Gmail shows a blocked image as an empty box');
         $this->assertStringNotContainsStringIgnoringCase('laravel', strip_tags($html));
 
         // The link opens the reset form with the token and the email filled in
