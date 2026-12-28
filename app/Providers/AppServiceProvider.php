@@ -31,6 +31,7 @@ class AppServiceProvider extends ServiceProvider
             $minutes = config('auth.passwords.' . config('auth.defaults.passwords') . '.expire');
 
             return (new MailMessage)
+                ->view(['emails.action', 'emails.action-text'])
                 ->subject('Buat kata sandi baru untuk Ideora')
                 ->greeting('Halo!')
                 ->line('Kami menerima permintaan untuk membuat kata sandi baru untuk akun Ideora-mu.')
@@ -43,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
         // Email verification of email sign-ups, in Bahasa Indonesia
         VerifyEmail::toMailUsing(function (object $notifiable, string $url) {
             return (new MailMessage)
+                ->view(['emails.action', 'emails.action-text'])
                 ->subject('Verifikasi email akun Ideora-mu')
                 ->greeting('Halo!')
                 ->line('Terima kasih sudah mendaftar di Ideora. Klik tombol di bawah untuk memverifikasi emailmu.')

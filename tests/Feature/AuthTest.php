@@ -569,6 +569,13 @@ class AuthTest extends TestCase
         $this->assertSame('Salam, Tim Ideora', $mail->salutation);
         $this->assertTrue(Password::broker()->tokenExists($user, $sent->token));
 
+        // Ideora's own design, without the Laravel name or logo of the default template
+        $html = (string) $mail->render();
+        $this->assertStringContainsString('href="' . e($mail->actionUrl) . '"', $html);
+        $this->assertStringContainsString('/public/assets/icon-images/ideora.png"', $html);
+        $this->assertStringNotContainsString('src="data:', $html, 'An embedded image shows up as an attachment in Gmail');
+        $this->assertStringNotContainsStringIgnoringCase('laravel', strip_tags($html));
+
         // The link opens the reset form with the token and the email filled in
         $page = $this->get($mail->actionUrl);
         $page->assertOk();
