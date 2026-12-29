@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
  * Sign in and sign up with email + password. Google sign-in lives in SocialiteController.
@@ -109,7 +110,13 @@ class EmailAuthController extends Controller
             'password' => Hash::make($data['password']),
         ]);
 
-        event(new Registered($user));
+        // Sends the verification email. The account exists by now, so a mail failure must not stop the sign-up:
+        // the dashboard has a button to send the link again
+        try {
+            event(new Registered($user));
+        } catch (TransportExceptionInterface $e) {
+            report($e);
+        }
 
         Auth::login($user);
         $request->session()->regenerate();

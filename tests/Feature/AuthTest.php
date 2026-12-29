@@ -575,6 +575,38 @@ class AuthTest extends TestCase
         $this->assertAuthenticatedAs($user);
     }
 
+    public function test_a_mail_server_that_refuses_does_not_break_reset_sign_up_or_resend(): void
+    {
+        \Illuminate\Support\Facades\Mail::extend('refuses', fn () => new class extends \Symfony\Component\Mailer\Transport\AbstractTransport
+        {
+            protected function doSend(\Symfony\Component\Mailer\SentMessage $message): void
+            {
+                throw new \Symfony\Component\Mailer\Exception\TransportException('535 Username and Password not accepted');
+            }
+
+            public function __toString(): string
+            {
+                return 'refuses';
+            }
+        });
+        config(['mail.default' => 'refuses', 'mail.mailers.refuses' => ['transport' => 'refuses']]);
+
+        // Reset: says that it failed, and the next try does not have to wait
+        $user = $this->passwordUser();
+        $this->from('/lupa-kata-sandi')->post('/lupa-kata-sandi', ['email' => self::EMAIL])
+            ->assertRedirect('/lupa-kata-sandi')->assertSessionHasErrors('email')->assertSessionMissing('status');
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => self::EMAIL]);
+        $this->get('/lupa-kata-sandi')->assertSee('Email belum bisa dikirim');
+
+        // Sign-up: the account is made and signed in, the link can be sent again later
+        $this->post('/daftar', [
+            'name' => 'Siti', 'email' => 'siti@contoh.com',
+            'password' => 'kataSandi123', 'password_confirmation' => 'kataSandi123',
+        ])->assertRedirect('/dashboard');
+        $this->assertAuthenticatedAs(User::where('email', 'siti@contoh.com')->firstOrFail());
+        $this->from('/dashboard')->post('/verifikasi-email/kirim-ulang')->assertRedirect('/dashboard')->assertSessionHas('error');
+    }
+
     public function test_reset_email_is_in_indonesian_and_links_to_reset_kata_sandi(): void
     {
         Notification::fake();

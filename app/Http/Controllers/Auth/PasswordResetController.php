@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
  * "Lupa kata sandi": email a reset link, then set a new password with it.
@@ -39,7 +40,19 @@ class PasswordResetController extends Controller
             'email.max' => 'Email maksimal 255 karakter.',
         ]);
 
-        Password::sendResetLink($request->only('email'));
+        try {
+            Password::sendResetLink($request->only('email'));
+        } catch (TransportExceptionInterface $e) {
+            report($e);
+
+            // The link never left, so the next try must not wait for the one-minute pause between links
+            if ($user = User::where('email', $request->input('email'))->first()) {
+                Password::deleteToken($user);
+            }
+
+            return back()->withInput($request->only('email'))
+                ->withErrors(['email' => 'Email belum bisa dikirim karena ada gangguan di layanan email. Coba lagi nanti ya.']);
+        }
 
         // Same answer whether or not the email exists (or was throttled), so the form never reveals accounts
         return back()->with('status', 'Kalau email itu terdaftar, tautan untuk membuat kata sandi baru sudah kami kirim. Cek kotak masuk atau folder spam ya.');

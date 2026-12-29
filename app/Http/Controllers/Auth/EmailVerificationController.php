@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 /**
  * Email verification for email sign-ups. The account is usable right away; verifying unlocks the
@@ -33,7 +34,13 @@ class EmailVerificationController extends Controller
             return back()->with('success', 'Email kamu sudah terverifikasi.');
         }
 
-        $request->user()->sendEmailVerificationNotification();
+        try {
+            $request->user()->sendEmailVerificationNotification();
+        } catch (TransportExceptionInterface $e) {
+            report($e);
+
+            return back()->with('error', 'Email belum bisa dikirim karena ada gangguan di layanan email. Coba lagi nanti ya.');
+        }
 
         return back()->with('success', 'Link verifikasi baru sudah dikirim ke ' . $request->user()->email . '. Cek kotak masuk atau folder spam ya.');
     }
