@@ -34,6 +34,16 @@ class UiGenerationPipelineTest extends TestCase
     /** Optional replacement for the fake AI (Laravel runs every registered fake, so tests swap behaviour here). */
     protected ?\Closure $fakeOverride = null;
 
+    public function test_the_preview_page_carries_the_script_that_makes_it_clickable(): void
+    {
+        $page = \App\Services\ProjectStudio::previewDocument('<main><a href="#screen:beranda">Beranda</a></main>');
+
+        $this->assertStringContainsString('<a href="#screen:beranda">Beranda</a>', $page);
+        $this->assertStringContainsString("type: 'ideora-nav'", $page);
+        // A closing tag inside the script would end it early and print the rest on the page
+        $this->assertSame(2, substr_count($page, '</script>'));
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

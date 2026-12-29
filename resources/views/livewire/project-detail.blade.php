@@ -1056,7 +1056,7 @@
                                                             <div :style="innerStyle(vw, {{ $frameW }}, {{ $frameH }})">
                                                                 <iframe
                                                                     data-screen-frame
-                                                                    src="{{ route('projects.screens.preview', [$project->slug, $screen->id]) }}?v={{ $screen->updated_at?->timestamp }}"
+                                                                    src="{{ route('projects.screens.preview', [$project->slug, $screen->id]) }}?v={{ \App\Services\ProjectStudio::previewVersion($screen) }}"
                                                                     sandbox="allow-scripts"
                                                                     referrerpolicy="no-referrer"
                                                                     title="Tampilan {{ $screen->name }}"

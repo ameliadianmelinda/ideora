@@ -700,7 +700,7 @@
                             Bayar sekali, pakai kapan saja
                         </h2>
                         <p class="font-body mt-4 text-base leading-relaxed text-zinc-400 text-pretty md:text-lg">
-                            Tanpa langganan dan token tidak pernah kedaluwarsa. 10 token cukup untuk satu proyek baru, satu perubahan lewat chat, atau membuat ulang tampilan. Tampilan pertama di tiap proyek gratis.
+                            Tanpa langganan dan token tidak pernah kedaluwarsa. Proyek baru atau membuat ulang tampilan memakai 10 token, perubahan lewat chat {{ \App\Services\ProjectStudio::EDIT_COST }} token. Tampilan pertama di tiap proyek gratis.
                         </p>
                     </div>
 

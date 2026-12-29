@@ -164,11 +164,18 @@ class WorkPlanTest extends TestCase
         [$user, $project] = $this->createProject();
         $before = WorkPlan::forPrompt($project->fresh());
         $oldMilestoneIds = $project->milestones->pluck('id')->all();
+        $balance = (int) $project->workspace->tokens_balance;
 
         $result = Livewire::actingAs($user)->test(ProjectDetail::class, ['project' => $project])
             ->call('sendMessage', 'Tambah fitur diskon untuk member')
             ->effects['returns'][0] ?? [];
         $this->assertTrue($result['success'] ?? false, json_encode($result));
+
+        // 5 tokens for a change, half of a new project
+        $cost = $project->workspace->transactions()->where('type', 'modification')->sole();
+        $this->assertSame(-5, (int) $cost->amount);
+        $this->assertStringContainsString('(-5 Token)', $cost->description);
+        $this->assertSame($balance - 5, (int) $project->workspace->fresh()->tokens_balance);
 
         // The change prompt holds the current work plan as JSON and the change rules
         $prompt = end($this->prompts);

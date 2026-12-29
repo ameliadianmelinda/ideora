@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
 class ProjectStudio
 {
     /** Tokens for one AI change request sent from the chat. */
-    public const EDIT_COST = 10;
+    public const EDIT_COST = 5;
 
     /** Tokens for generating a UI prototype. The first generation of every project is free. */
     public const UI_COST = 10;
@@ -349,10 +349,15 @@ class ProjectStudio
 
     protected const TAILWIND_CDN = 'https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.13';
 
+    /** Part of the preview address: browsers keep a screen for a day, a changed script gets a new address. */
+    public static function previewVersion(ProjectScreen $screen): string
+    {
+        return $screen->updated_at?->timestamp . '-' . filemtime(resource_path('js/screen-preview.js'));
+    }
+
     /**
      * HTML document for the sandboxed preview iframe, with the fonts of the project's design direction.
-     * A tiny script turns <a href="#screen:slug"> clicks into navigation messages for the studio and
-     * reports the page background so the phone frame can match it.
+     * resources/js/screen-preview.js makes it clickable: links to other screens, tabs, filters and steppers.
      */
     public static function previewDocument(string $markup, ?array $style = null): string
     {
@@ -362,10 +367,9 @@ class ProjectStudio
             . '<script src="' . self::TAILWIND_CDN . '"></script>'
             . '<link rel="stylesheet" href="' . e(UiDesignSystem::fontsUrl($style)) . '">'
             . '<style type="text/tailwindcss">' . UiDesignSystem::tailwindTheme($style) . '</style>'
-            . '<style>body{-webkit-font-smoothing:antialiased}*{scrollbar-width:none}*::-webkit-scrollbar{display:none}</style>'
+            . '<style>a,button{cursor:pointer}body{-webkit-font-smoothing:antialiased}*{scrollbar-width:none}*::-webkit-scrollbar{display:none}</style>'
             . '</head><body>' . $markup
-            . '<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;e.preventDefault();var h=a.getAttribute("href")||"";if(h.indexOf("#screen:")===0){parent.postMessage({type:"ideora-nav",slug:h.slice(8)},"*");}});document.addEventListener("submit",function(e){e.preventDefault();});'
-            . 'function bjBg(){var el=document.body.firstElementChild;if(el){parent.postMessage({type:"ideora-bg",color:getComputedStyle(el).backgroundColor},"*");}}window.addEventListener("load",function(){setTimeout(bjBg,150);setTimeout(bjBg,1200);});</script>'
+            . '<script>' . file_get_contents(resource_path('js/screen-preview.js')) . '</script>'
             . '</body></html>';
     }
 }

@@ -75,7 +75,7 @@ Sistem Ideora memiliki 9 modul fitur utama yang saling terintegrasi secara dinam
 
 #### F. Sistem Token SaaS & Pembayaran QRIS (Midtrans Sandbox)
 
-- **Deskripsi**: Aktivitas berbasis AI memotong saldo token workspace: 10 token untuk membuat proyek baru dan 10 token untuk setiap perubahan lewat chat.
+- **Deskripsi**: Aktivitas berbasis AI memotong saldo token workspace: 10 token untuk membuat proyek baru dan 5 token untuk setiap perubahan lewat chat.
 - **Pembayaran QRIS**:
     - Ketika token habis, pengguna dapat melakukan isi ulang melalui halaman _Token & harga_.
     - Kode QRIS dibuat oleh Midtrans dalam mode uji coba (_sandbox_), sehingga tidak ada uang sungguhan yang berpindah. Pembayaran dilakukan melalui simulator resmi Midtrans.

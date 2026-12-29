@@ -9,7 +9,8 @@
         $targetWorkspace = $authUser->currentWorkspace;
         $tokenBalance = (int) ($targetWorkspace->tokens_balance ?? 0);
         $hasOtherWorkspaces = $authUser->workspaces->count() > 1;
-        $tokenCost = 10;
+        $newCost = 10; // tokens for a new project
+        $editCost = \App\Services\ProjectStudio::EDIT_COST;
         $tokenIcon = asset('assets/icon-images/emerald-icon.png');
 
         // Keys, prices and token amounts must match config/midtrans.php
@@ -107,7 +108,7 @@
                 <div class="lp-aurora absolute -top-28 left-1/3 h-80 w-[44rem] max-w-none -translate-x-1/2 rounded-full"></div>
             </div>
 
-            <x-dash.page-header title="Top up token" description="Pilih paket yang pas buat kamu. 10 token cukup untuk 1x generate proyek baru atau 1x edit proyek." />
+            <x-dash.page-header title="Top up token" :description="'Pilih paket yang pas buat kamu. Proyek baru memakai ' . $newCost . ' token, perubahan lewat chat ' . $editCost . ' token.'" />
 
             @error('package')
                 <div role="alert" class="flex items-start gap-3 rounded-2xl border border-red-500/25 bg-red-500/10 px-5 py-4 text-sm text-red-200">
@@ -184,7 +185,7 @@
                                         <img src="{{ $tokenIcon }}" alt="" class="h-4 w-4 object-contain">
                                         {{ $pack['tokens'] }} token
                                     </span>
-                                    <span class="text-xs text-zinc-400">Cukup untuk {{ intdiv($pack['tokens'], $tokenCost) }}x generate atau edit</span>
+                                    <span class="text-xs text-zinc-400">Cukup untuk {{ intdiv($pack['tokens'], $newCost) }} proyek baru atau {{ intdiv($pack['tokens'], $editCost) }} perubahan</span>
                                 </div>
                             </div>
 
