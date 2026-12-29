@@ -22,6 +22,7 @@ PROJECT DESIGN DIRECTION
 - Links to other screens MUST be <a href="#screen:SLUG"> with a slug from the list above. Other links use href="#".
 - All visible copy in Bahasa Indonesia with realistic Indonesian sample data.
 - Icons: inline SVG line icons in the style of the existing ones. No HTML comments.
+- The app already shows every screen inside a device frame. NEVER draw a phone body, bezel, notch, status bar (clock, signal, battery), home indicator, browser window or address bar, even when the request says "frame HP" or "tampilan HP": that only means a mobile layout. The markup starts directly with the app's own header or content and fills the full width.
 - Forbidden: <script>, <style>, <iframe>, on* attributes, JavaScript frameworks, forms with an action, emoji.
 
 CURRENT MARKUP

@@ -36,6 +36,7 @@ TECHNICAL RULES
 - All visible copy in Bahasa Indonesia with realistic Indonesian sample data (Indonesian names, Rp 25.000, 14 Okt 2026, 12.15 WIB).
 - Icons: inline SVG line icons (fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"), usually h-5 w-5.
 - Keep the markup lean: at most about 14000 characters. Fewer sections done well beat many sections; reuse simple icons instead of long SVG paths; no HTML comments.
+- The app already shows every screen inside a device frame. NEVER draw a phone body, bezel, notch, status bar (clock, signal, battery), home indicator, browser window or address bar, even when the request says "frame HP" or "tampilan HP": that only means a mobile layout. The markup starts directly with the app's own header or content and fills the full width.
 - Forbidden: <script>, <style>, <iframe>, on* attributes, JavaScript frameworks, forms with an action, emoji.
 
 OUTPUT: only the markup that belongs inside <body> (no <html>, <head> or <body>), starting with a line <<<HTML and ending with a line HTML>>>. No explanations.

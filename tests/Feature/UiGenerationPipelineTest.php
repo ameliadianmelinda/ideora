@@ -535,6 +535,33 @@ class UiGenerationPipelineTest extends TestCase
         $this->assertNull(ProjectStudio::plainLookRequest('ubah tampilan jadi mobile', 'mobile'));
     }
 
+    public function test_a_phone_drawn_by_the_ai_and_a_cut_off_conversion_are_done_again(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([]);
+        $home = $project->screens()->where('slug', 'beranda')->first();
+        $studio->call('sendMessage', 'ubah tampilan website jadi mobile');
+        $page = fn (string $start) => "<<<HTML\n<main>{$start}" . str_repeat('<p>Isi beranda baru</p>', 20) . "</main>\nHTML>>>";
+        $answers = ["<<<HTML\n<main><div><div>" . str_repeat('<p>Terpotong</p>', 30), $page('<div><span>9:41</span></div>'), $page('')];
+        $prompts = [];
+        $this->fakeOverride = function (Request $request) use (&$answers, &$prompts) {
+            $prompts[] = $request->data()['messages'][0]['content'];
+
+            return Http::response(['choices' => [['message' => ['content' => array_shift($answers)]]]]);
+        };
+
+        $studio->call('generateScreen', $home->id);
+
+        $this->assertSame([], $answers);
+        $this->assertSame('ready', $home->fresh()->status);
+        $this->assertStringNotContainsString('9:41', $home->fresh()->code);
+        $this->assertStringContainsString('NEVER draw a phone body', $prompts[0]);
+        $this->assertStringContainsString('design and code ONE screen', $prompts[1]);
+        $this->assertStringContainsString('under 9000 characters', $prompts[1]);
+        $this->assertStringContainsString('Leave them out completely', $prompts[2]);
+        $this->assertTrue(ProjectStudio::drawsDevice('<div class="rounded-[2.5rem] border-[10px] border-black">'));
+        $this->assertFalse(ProjectStudio::drawsDevice('<div class="rounded-2xl border p-4">Buka 09.00</div>'));
+    }
+
     public function test_a_change_for_the_whole_app_reaches_every_screen(): void
     {
         // The AI gives one instruction for all screens

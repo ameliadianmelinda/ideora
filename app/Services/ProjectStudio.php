@@ -277,8 +277,17 @@ class ProjectStudio
         // The AI gateway sometimes times out, returns a 5xx or cuts the answer off: up to three attempts,
         // but no new one after 200 seconds (generateScreen allows 420 for the whole request)
         $started = time();
+        $mobile = $project->ui_platform === 'mobile';
         for ($attempt = 1; ; $attempt++) {
             $result = self::requestScreen($prompt, $revise ? (string) $screen->code : null);
+            if (isset($result['code']) && $mobile && $attempt < 3 && self::drawsDevice($result['code'])) {
+                $result = ['error' => 'AI ikut menggambar bingkai HP.'];
+                $prompt .= "\n\nIMPORTANT: your previous answer drew a phone frame or status bar. Leave them out completely.";
+            } elseif (isset($result['error']) && $revise && str_contains($change, self::CONVERT)) {
+                // Rewriting a long web page is slow and gets cut off: design the screen anew for this platform, compactly
+                $prompt = UiDesignSystem::screenPrompt($project, $screen)
+                    . "\n\nThis screen replaces an older version. Also apply these requests:\n{$change}\nKeep the whole markup under 9000 characters.";
+            }
             if (! isset($result['error']) || $attempt === 3 || self::isBlocked($result['error']) || time() - $started > 200) {
                 return $result;
             }
@@ -287,6 +296,16 @@ class ProjectStudio
                 sleep(2);
             }
         }
+    }
+
+    /**
+     * The markup contains its own phone: a status bar clock such as "9:41" or a thick rounded bezel.
+     * The preview (resources/js/screen-preview.js) also removes what slips through.
+     */
+    public static function drawsDevice(string $code): bool
+    {
+        return (bool) preg_match('/>\s*0?9[:.]41\s*</', $code)
+            || (bool) preg_match('/class="(?=[^"]*\bborder-(?:8|\[(?:[6-9]|1\d)px\]))(?=[^"]*\brounded-\[(?:[2-4](?:\.\d+)?rem|[3-6]\dpx)\])[^"]*"/', $code);
     }
 
     /**
@@ -303,8 +322,10 @@ class ProjectStudio
         if (mb_strlen($code) < 200 || ! str_contains($code, '<')) {
             return ['error' => 'Kode tampilan dari AI tidak lengkap. Coba buat ulang layar ini ya.'];
         }
-        // An edit never replaces a good screen with an answer that was cut off or changed nothing
-        if ($current !== null && (! str_contains($result['text'], 'HTML>>>') && ! str_ends_with(rtrim($code), '>') || $code === $current)) {
+        // Never keep an answer that was cut off, or an edit that changed nothing
+        $open = preg_match_all('/<(div|main|section)\b/i', $code) - preg_match_all('#</(div|main|section)>#i', $code);
+        $cut = ! str_contains($result['text'], 'HTML>>>') && (! str_ends_with(rtrim($code), '>') || $open > 1);
+        if ($cut || $code === $current) {
             return ['error' => 'Perubahan layar dari AI tidak lengkap. Coba lagi ya.'];
         }
 
@@ -365,9 +386,12 @@ class ProjectStudio
         $everywhere = Str::limit(trim(is_string($data['ui_all'] ?? null) ? $data['ui_all'] : ''), 1200);
         $current = $project->ui_platform === 'mobile' ? 'mobile' : 'web';
         $platform = $data['ui_platform'] ?? null;
-        if (in_array($platform, ['web', 'mobile'], true) && $platform !== $current) {
-            $project->update(['ui_platform' => $platform]);
-            $changed = true;
+        // Also when the project already has that platform: the user asks because screens still look wrong
+        if (in_array($platform, ['web', 'mobile'], true)) {
+            if ($platform !== $current) {
+                $project->update(['ui_platform' => $platform]);
+                $changed = true;
+            }
             $everywhere = trim(self::convertInstruction($platform) . ' ' . $everywhere);
         }
         if ($everywhere === '' && ! empty($data['ui_changes']) && self::asksForEveryScreen($request)) {

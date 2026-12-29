@@ -129,10 +129,78 @@
             setTimeout(waitForStyles, 30);
             return;
         }
+        try { removeDevice(); } catch (error) { /* the screen stays as the AI made it */ }
         document.documentElement.classList.add('ideora-ready');
         parent.postMessage({ type: 'ideora-ready' }, '*');
         background();
     })();
+
+    // The studio draws the phone. When the AI drew one as well (body, notch, status bar), only its content stays.
+    function removeDevice() {
+        var W = window.innerWidth;
+        if (W > 500) return;
+        var length = function (el) { return label(el).length; };
+        var box = function (el) { return el.getBoundingClientRect(); };
+        var set = function (el, styles) { Object.keys(styles).forEach(function (key) { el.style.setProperty(key, styles[key], 'important'); }); };
+        var px = function (value) { return parseFloat(value) || 0; };
+        var dark = function (color) {
+            var canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+            var c = canvas.getImageData(0, 0, 1, 1).data;
+            return c[3] > 128 && c[0] + c[1] + c[2] < 200;
+        };
+        var parts = Array.from(document.body.children).filter(function (item) { return item.tagName !== 'SCRIPT'; });
+        var total = parts.reduce(function (sum, item) { return sum + length(item); }, 0);
+
+        // 1. The body of the phone: a big rounded box with a thick border, or dark padding, around (nearly) everything
+        var path = [], el = document.body, frame = -1;
+        while (el) {
+            var next = Array.from(el.children).find(function (child) { return child.tagName !== 'SCRIPT' && length(child) >= total * 0.85 && length(child) > 0; });
+            if (!next) break;
+            path.push(next);
+            var css = getComputedStyle(next), size = box(next);
+            var bezel = px(css.borderLeftWidth) >= 4 || (px(css.paddingLeft) >= 3 && px(css.paddingLeft) <= 20 && dark(css.backgroundColor));
+            if (px(css.borderTopLeftRadius) >= 24 && bezel && size.width >= W * 0.6 && size.height >= 480) frame = path.length - 1;
+            el = next;
+        }
+        if (frame >= 0) {
+            path.forEach(function (item, i) {
+                var css = getComputedStyle(item);
+                var shell = i <= frame;
+                // Inside the phone: the screen itself is rounded or has a fixed height, its content is left alone
+                if (!shell && px(css.borderTopLeftRadius) < 20 && css.overflowY === 'visible') return;
+                set(item, { 'border-radius': '0', 'box-shadow': 'none', margin: '0', width: '100%', 'max-width': 'none', height: 'auto', 'max-height': 'none', 'min-height': '100vh', overflow: 'visible', transform: 'none' });
+                if (shell) set(item, { border: '0', padding: '0', display: 'block', outline: '0' });
+            });
+            // The colour of the screen (not of the phone or the page behind it) fills everything, also our status bar
+            var paint = path.slice(frame).map(function (item) { return getComputedStyle(item).backgroundColor; })
+                .find(function (color) { return color !== 'rgba(0, 0, 0, 0)' && !dark(color); });
+            if (paint) path.slice(0, frame + 1).forEach(function (item) { set(item, { background: paint }); });
+            // A bottom bar that stuck to the phone now sticks to the screen
+            path.slice(frame).forEach(function (item) {
+                Array.from(item.children).forEach(function (child) {
+                    var css = getComputedStyle(child);
+                    if (css.position === 'absolute' && css.bottom === '0px' && box(child).width > W * 0.6 && box(child).height < 160) set(child, { position: 'fixed' });
+                });
+            });
+        }
+
+        // 2. The status bar: a row at the top with only a clock and icons
+        Array.from(document.body.querySelectorAll('*')).forEach(function (item) {
+            if (item.children.length || !/^\d{1,2}[:.]\d{2}$/.test(label(item)) || box(item).top > 70 || box(item).left > W / 2) return;
+            var row = item;
+            while (row.parentElement !== document.body && /^\d{1,2}[:.]\d{2}(\s*(5G|4G|LTE|\d{1,3}\s*%))*$/.test(label(row.parentElement)) && box(row.parentElement).height <= 72) row = row.parentElement;
+            if (box(row).width > W * 0.6 && row.querySelectorAll('svg, i, img, span, div').length > 1) row.remove();
+        });
+
+        // 3. Notch and home indicator: dark empty pills in the middle
+        if (frame >= 0) Array.from(document.body.querySelectorAll('div, span')).forEach(function (item) {
+            var size = box(item);
+            if (label(item) || item.querySelector('svg, img, input') || size.width < 60 || size.width > 200 || Math.abs(size.left + size.width / 2 - W / 2) > 12 || !dark(getComputedStyle(item).backgroundColor)) return;
+            if ((size.top < 60 && size.height >= 12 && size.height <= 44) || size.height <= 7) item.remove();
+        });
+    }
 
     // The phone frame around the screen takes over its background color
     function background() {
