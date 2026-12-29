@@ -84,6 +84,31 @@ class UiDesignSystem
     }
 
     /**
+     * Prompt that applies a change from the chat to a screen that already exists.
+     */
+    public static function revisePrompt(Project $project, ProjectScreen $screen, string $change): string
+    {
+        $platform = $project->ui_platform === 'mobile' ? 'mobile' : 'web';
+        $direction = self::direction($project);
+        $typography = self::typography($direction);
+
+        return self::render('revise', [
+            'platform_label' => self::platformLabel($platform),
+            'title' => $project->title,
+            'screen_name' => $screen->name,
+            'change' => $change,
+            'screens' => $project->screens
+                ->map(fn ($item) => '- #screen:' . $item->slug . ' -> ' . $item->name)
+                ->implode("\n"),
+            'direction' => self::directionBlock($direction, self::tokens($direction, $platform), $typography),
+            'font_sans' => $typography['sans'],
+            'font_display' => $typography['display'],
+            'font_mono' => isset($typography['mono']) ? ', font-mono is ' . $typography['mono'] : '',
+            'code' => (string) $screen->code,
+        ]);
+    }
+
+    /**
      * The parts of the PRD that matter for screens, within $limit characters. The PRD follows a
      * standard with 11 sections, so cutting it from the start would drop the features. Sections are
      * picked by heading in this order: functional requirements/features, roles/users, flows, scope,

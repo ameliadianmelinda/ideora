@@ -288,6 +288,16 @@
                     this.projectTitle = result.title;
                     this.projectDesc = result.description;
                     this.syncTitle(result.title);
+                    if (result.ui_changed) {
+                        // Show the prototype: colours and fonts are done, changed screens are edited one by one
+                        this.tab = 'ui';
+                        if (this.mode === 'code') this.mode = 'prototype';
+                        if (window.innerWidth < 1024) this.pane = 'result';
+                        const ids = result.screen_ids;
+                        const known = Array.from(this.$root.querySelectorAll('[data-frame]')).map((el) => Number(el.dataset.screenId));
+                        if (ids.length ? ! ids.includes(this.selected) : ! known.includes(this.selected)) this.selected = ids.length ? ids[0] : known[0];
+                        this.queueScreens(ids);
+                    }
                     this.notify('Proyek sudah diperbarui.');
                 } else if (result && result.replied) {
                     // The AI reply in the chat explains the failure and the refund
@@ -386,9 +396,13 @@
             const index = frames.findIndex((el) => Number(el.dataset.screenId) === this.generatingId);
             const done = frames.filter((el) => el.dataset.screenStatus !== 'pending').length;
             if (index < 0) {
-                return { number: Math.min(this.uiDone + 1, this.uiTotal), total: this.uiTotal, name: '', percent: 0 };
+                return { verb: 'Membuat', number: Math.min(this.uiDone + 1, this.uiTotal), total: this.uiTotal, name: '', percent: 0 };
             }
-            return { number: index + 1, total: frames.length, name: frames[index].dataset.screenName, percent: Math.round(done / frames.length * 100) };
+            // A change from the chat edits some of the screens: count those, not all of them
+            if (frames[index].dataset.screenBuilt === '1') {
+                return { verb: 'Memperbarui', number: Math.min(this.uiDone + 1, this.uiTotal), total: this.uiTotal, name: frames[index].dataset.screenName, percent: Math.round(this.uiDone / this.uiTotal * 100) };
+            }
+            return { verb: 'Membuat', number: index + 1, total: frames.length, name: frames[index].dataset.screenName, percent: Math.round(done / frames.length * 100) };
         },
 
         resumeScreens() {
@@ -711,7 +725,7 @@
                                 <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:-0.15s]"></span>
                                 <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400"></span>
                             </span>
-                            <span role="status" x-text="sending ? 'Lagi memperbarui proyekmu… biasanya 30–90 detik.' : (uiStarting ? 'Lagi menyusun daftar layar…' : 'Lagi membuat layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + '…')"></span>
+                            <span role="status" x-text="sending ? 'Lagi memperbarui proyekmu… biasanya 30–90 detik.' : (uiStarting ? 'Lagi menyusun daftar layar…' : 'Lagi ' + uiCurrent.verb.toLowerCase() + ' layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + '…')"></span>
                         </div>
                     </div>
                 </div>
@@ -939,7 +953,7 @@
                                         <div class="flex items-center gap-3">
                                             <svg class="h-5 w-5 shrink-0 animate-spin text-violet-300" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
                                             <div class="min-w-0 flex-1">
-                                                <p class="text-sm font-medium text-white" x-text="'Membuat layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + (uiCurrent.name ? ': ' + uiCurrent.name : '') + '…'"></p>
+                                                <p class="text-sm font-medium text-white" x-text="uiCurrent.verb + ' layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + (uiCurrent.name ? ': ' + uiCurrent.name : '') + '…'"></p>
                                                 <p class="text-xs leading-relaxed text-zinc-400">Sekitar 1 menit per layar. Biarkan halaman ini tetap terbuka.</p>
                                             </div>
                                         </div>
@@ -953,7 +967,7 @@
                                                 <x-dash.icon name="clock" class="h-4 w-4" />
                                             </span>
                                             <div class="min-w-0">
-                                                <p class="text-sm font-medium text-white">{{ $pendingCount }} dari {{ $screens->count() }} layar belum dibuat</p>
+                                                <p class="text-sm font-medium text-white">{{ $pendingCount }} dari {{ $screens->count() }} layar belum {{ $screens->where('status', 'pending')->contains(fn ($item) => blank($item->code)) ? 'dibuat' : 'diperbarui' }}</p>
                                                 <p class="text-xs leading-relaxed text-zinc-400">Prosesnya berhenti, misalnya karena halaman dimuat ulang. Lanjutkan tanpa biaya tambahan.</p>
                                             </div>
                                         </div>
@@ -997,6 +1011,7 @@
                                             data-screen-slug="{{ $screen->slug }}"
                                             data-screen-name="{{ $screen->name }}"
                                             data-screen-status="{{ $screen->status }}"
+                                            data-screen-built="{{ filled($screen->code) ? 1 : 0 }}"
                                             x-data="{ vw: 0 }"
                                             x-show="mode === 'overview' || selected === {{ $screen->id }}"
                                             class="relative min-w-0"
@@ -1052,7 +1067,7 @@
                                                     @endif
 
                                                     <div class="relative min-h-0 flex-1">
-                                                        @if ($screen->status === 'ready')
+                                                        @if (filled($screen->code))
                                                             <div :style="innerStyle(vw, {{ $frameW }}, {{ $frameH }})">
                                                                 <iframe
                                                                     data-screen-frame
@@ -1063,6 +1078,19 @@
                                                                     class="block h-full w-full border-0 bg-white"
                                                                 ></iframe>
                                                             </div>
+                                                            {{-- A change from the chat: the old version stays visible until the new one is ready --}}
+                                                            @if ($screen->status !== 'ready')
+                                                                <div class="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
+                                                                    <div class="pointer-events-auto flex min-h-9 items-center gap-2 rounded-full bg-zinc-900/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+                                                                        <span x-show="generatingId === {{ $screen->id }}" style="display: none;" class="flex items-center gap-2"><svg class="h-3.5 w-3.5 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>Sedang diperbarui… ±1 menit</span>
+                                                                        <span x-show="generatingId !== {{ $screen->id }} && isQueued({{ $screen->id }})" style="display: none;">Menunggu giliran…</span>
+                                                                        <span x-show="generatingId !== {{ $screen->id }} && ! isQueued({{ $screen->id }})" class="flex items-center gap-3">
+                                                                            {{ $screen->status === 'failed' ? 'Layar ini gagal diperbarui' : 'Layar ini belum diperbarui' }}
+                                                                            <button type="button" x-on:click.stop="queueScreens([{{ $screen->id }}])" :disabled="sending || uiStarting" class="rounded-full bg-violet-600 px-3 py-1 text-white transition hover:bg-violet-500 disabled:opacity-50">{{ $screen->status === 'failed' ? 'Coba lagi' : 'Perbarui' }}</button>
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
+                                                            @endif
                                                         @elseif ($screen->status === 'failed')
                                                             <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-50 p-4 text-center">
                                                                 {{-- Being rebuilt / waiting in the queue / failed with a retry button --}}
@@ -1121,7 +1149,7 @@
                                                         <p class="truncate text-xs font-medium text-white">{{ $loop->iteration }}. {{ $screen->name }}</p>
                                                         <x-dash.badge :variant="$screenStatus[$screen->status]['variant'] ?? 'neutral'" class="shrink-0">{{ $screenStatus[$screen->status]['label'] ?? $screen->status }}</x-dash.badge>
                                                     </div>
-                                                    @if ($screen->status === 'ready')
+                                                    @if (filled($screen->code))
                                                         <div x-show="selected === {{ $screen->id }}" class="mt-2 grid grid-cols-2 gap-1.5">
                                                             <button type="button" x-on:click.stop="mode = 'prototype'" class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-violet-600 text-[11px] font-medium text-white transition hover:bg-violet-500">
                                                                 <x-dash.icon name="mouse-pointer" class="h-3 w-3" /> Coba
@@ -1153,7 +1181,7 @@
                                                     <p class="truncate font-mono text-[11px] text-zinc-400">{{ $screen->slug }}.html · HTML + Tailwind CSS</p>
                                                 </div>
                                             </div>
-                                            @if ($screen->status === 'ready')
+                                            @if (filled($screen->code))
                                                 {{-- Copy sits right on the code; it turns into a check once the code is on the clipboard --}}
                                                 <button
                                                     type="button"
@@ -1169,7 +1197,7 @@
                                                 </button>
                                             @endif
                                         </div>
-                                        @if ($screen->status === 'ready')
+                                        @if (filled($screen->code))
                                             <pre id="screen-code-{{ $screen->id }}" class="custom-scrollbar max-h-[70vh] select-text overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed text-zinc-300"><code>{{ $screen->code }}</code></pre>
                                         @else
                                             <p class="p-6 text-sm text-zinc-400">Kode muncul setelah layar ini selesai dibuat.</p>

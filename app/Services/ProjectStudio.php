@@ -261,13 +261,17 @@ class ProjectStudio
     /**
      * Generate the HTML + Tailwind markup of one screen. The prompt (shared design standards plus the
      * project's design direction) is built by UiDesignSystem from resources/prompts/ui/screen.md.
+     * With $change, a screen that already has code is edited instead of designed from scratch.
      * Needs $project->screens and $project->dbSchemas.columns loaded.
      *
      * @return array ['code' => string] | ['error' => string]
      */
-    public static function buildScreen(Project $project, ProjectScreen $screen): array
+    public static function buildScreen(Project $project, ProjectScreen $screen, string $change = ''): array
     {
-        $prompt = UiDesignSystem::screenPrompt($project, $screen);
+        $revise = $change !== '' && filled($screen->code);
+        $prompt = $revise
+            ? UiDesignSystem::revisePrompt($project, $screen, $change)
+            : UiDesignSystem::screenPrompt($project, $screen);
         $result = AIService::complete($prompt, false, 180);
 
         // The AI gateway sometimes times out or returns a 5xx: try once more before giving up
@@ -283,8 +287,159 @@ class ProjectStudio
         if (mb_strlen($code) < 200 || ! str_contains($code, '<')) {
             return ['error' => 'Kode tampilan dari AI tidak lengkap. Coba buat ulang layar ini ya.'];
         }
+        // An edit never replaces a good screen with an answer that was cut off or changed nothing
+        if ($revise && (! str_contains($result['text'], 'HTML>>>') && ! str_ends_with(rtrim($code), '>') || $code === $screen->code)) {
+            return ['error' => 'Perubahan layar dari AI tidak lengkap. Coba lagi ya.'];
+        }
 
         return ['code' => $code];
+    }
+
+    /**
+     * Apply the "ui_design" and "ui_changes" of a chat change (see ProjectSpecPrompt::uiRules).
+     * Colours and fonts are swapped right away in every screen. Screens whose content changes become
+     * "pending" and keep their old code, so they stay visible until generateScreen() has the new one.
+     *
+     * @return array{changed: bool, screens: array<int, string>} screens: id => what to change
+     */
+    public static function applyUiChange(Project $project, array $data): array
+    {
+        $screens = $project->screens()->get();
+        if ($screens->isEmpty()) {
+            return ['changed' => false, 'screens' => []];
+        }
+
+        $todo = [];
+        $changed = false;
+
+        // 1. App-wide colours and font
+        $old = UiDesignSystem::direction($project);
+        $wanted = is_array($data['ui_design'] ?? null) ? $data['ui_design'] : [];
+        $new = UiDesignSystem::resolveDirection(array_merge($old, array_intersect_key($wanted, array_flip(['primary', 'neutral', 'typography']))), $old['primary']);
+        // An unknown value from the AI keeps the current look instead of the default one
+        foreach (['neutral', 'typography'] as $key) {
+            if (isset($wanted[$key]) && $new[$key] !== strtolower(trim((string) $wanted[$key]))) {
+                $new[$key] = $old[$key];
+            }
+        }
+
+        if ($new !== $old) {
+            $changed = true;
+            $choice = UiDesignSystem::preferences($project->ui_style['choice']['style'] ?? null, $new['primary']);
+            $project->update(['ui_style' => $new + ['choice' => $choice], 'ui_theme' => $new['primary']]);
+
+            $swap = array_filter([$old['primary'] => $new['primary'], $old['neutral'] => $new['neutral']], fn ($to, $from) => $to !== $from, ARRAY_FILTER_USE_BOTH);
+            foreach ($screens as $screen) {
+                if (blank($screen->code)) {
+                    continue;
+                }
+                $code = self::swapColors($screen->code, $swap);
+                if ($new['primary'] !== $old['primary'] && ! preg_match('/\b' . $new['primary'] . '-\d/', $code)) {
+                    // The screen did not use the project's colour names: let the AI recolour it
+                    $todo[$screen->id] = "Ganti warna utama layar ini menjadi {$new['primary']} (kelas Tailwind {$new['primary']}-*).";
+                }
+                $screen->code = $code;
+                $screen->updated_at = now(); // new preview address, also when only the font changed
+                $screen->save();
+            }
+        }
+
+        // 2. Changes per screen
+        $total = $screens->count();
+        $max = (int) config('ui_generation.max_screens_total', 8);
+        foreach (is_array($data['ui_changes'] ?? null) ? $data['ui_changes'] : [] as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $slug = Str::limit(Str::slug((string) ($item['slug'] ?? '')), 40, '');
+            $change = Str::limit(trim((string) ($item['change'] ?? '')), 1200);
+            $screen = $screens->firstWhere('slug', $slug);
+
+            if ($screen && ($item['remove'] ?? false) === true) {
+                if ($total > 1) {
+                    $screen->delete();
+                    $screens = $screens->reject(fn ($other) => $other->id === $screen->id);
+                    unset($todo[$screen->id]);
+                    $total--;
+                    $changed = true;
+                }
+                continue;
+            }
+            if ($slug === '' || $change === '') {
+                continue;
+            }
+            if (! $screen) {
+                $name = Str::limit(trim((string) ($item['name'] ?? '')), 60, '');
+                if ($name === '' || $total >= $max) {
+                    continue;
+                }
+                $screens->push($project->screens()->create([
+                    'slug' => $slug,
+                    'name' => $name,
+                    'description' => $change,
+                    'sort_order' => (int) $screens->max('sort_order') + 1,
+                    'status' => 'pending',
+                ]));
+                $todo[$screens->last()->id] = $change;
+                $total++;
+                continue;
+            }
+            if (blank($screen->code)) {
+                // Not built yet: the change becomes part of its first version
+                $screen->description = trim($screen->description . ' ' . $change);
+            }
+            $todo[$screen->id] = trim(($todo[$screen->id] ?? '') . ' ' . $change);
+            $screen->save();
+        }
+
+        if ($todo !== []) {
+            $project->screens()->whereKey(array_keys($todo))->update(['status' => 'pending', 'error' => null]);
+        }
+        $project->unsetRelation('screens');
+
+        return ['changed' => $changed || $todo !== [], 'screens' => $todo];
+    }
+
+    /**
+     * Replace Tailwind colour names, e.g. ['teal' => 'blue'] turns bg-teal-600 into bg-blue-600.
+     */
+    public static function swapColors(string $code, array $swap): string
+    {
+        if ($swap === []) {
+            return $code;
+        }
+
+        return preg_replace_callback(
+            '/(?<=-)(' . implode('|', array_keys($swap)) . ')(?=-(?:50|[1-9]00|950)\b)/',
+            fn ($match) => $swap[$match[1]],
+            $code
+        ) ?? $code;
+    }
+
+    /**
+     * What the chat still asks for on a screen: every change that was not applied yet, oldest first.
+     */
+    public static function pendingChange(Project $project, ProjectScreen $screen): string
+    {
+        return $project->messages()->where('role', 'assistant')->get()
+            ->filter(fn ($message) => isset($message->meta['screens'][$screen->id]))
+            ->map(fn ($message) => '- ' . $message->meta['screens'][$screen->id]
+                . (filled($message->meta['request'] ?? null) ? "\n  (the user's own words: \"{$message->meta['request']}\")" : ''))
+            ->implode("\n");
+    }
+
+    /**
+     * Forget the open changes of a screen once they are applied.
+     */
+    public static function closeChange(Project $project, ProjectScreen $screen): void
+    {
+        foreach ($project->messages()->where('role', 'assistant')->get() as $message) {
+            if (isset($message->meta['screens'][$screen->id])) {
+                $meta = $message->meta;
+                unset($meta['screens'][$screen->id]);
+                $message->update(['meta' => $meta]);
+            }
+        }
     }
 
     public static function isTransientError(string $error): bool

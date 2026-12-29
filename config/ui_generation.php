@@ -16,6 +16,9 @@ return [
 
     'max_screens' => 5,
 
+    // Screens a project can have after adding some through the chat
+    'max_screens_total' => 8,
+
     // Tailwind palette names the AI may use as the primary color
     'palettes' => ['indigo', 'violet', 'purple', 'blue', 'sky', 'cyan', 'teal', 'emerald', 'green', 'lime', 'amber', 'orange', 'rose', 'red', 'pink'],
 

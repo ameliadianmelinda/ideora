@@ -54,6 +54,7 @@ class ProjectSpecPrompt
     public static function forChange(Project $project, string $request): string
     {
         $project->loadMissing(['techStacks', 'milestones', 'roadmaps', 'dbSchemas.columns']);
+        $uiRules = self::uiRules($project);
 
         $request = trim($request);
         $inputGuard = '';
@@ -96,9 +97,47 @@ ATURAN MODE UBAH:
 - "change_summary" berisi 1-3 kalimat santai dan mudah dipahami (Bahasa Indonesia, sapa pengguna dengan "kamu") tentang apa saja yang kamu ubah.
 - "next_suggestions" disusun ulang dari versi terbaru: jangan menyarankan lagi perubahan yang baru saja diminta.
 TXT
+            . $uiRules
             . "\n\n" . self::standards()
             . "\n\nSTRUKTUR JSON YANG HARUS DIKEMBALIKAN (contoh isi, ganti dengan isi proyek ini):\n"
-            . self::jsonShape(true);
+            . self::jsonShape(true, $uiRules !== '');
+    }
+
+    /**
+     * When the project has a UI prototype, the AI also says what changes on its screens
+     * (applied by ProjectStudio::applyUiChange). Empty without a prototype.
+     */
+    protected static function uiRules(Project $project): string
+    {
+        $screens = $project->screens()->get(['slug', 'name', 'description']);
+        if ($screens->isEmpty()) {
+            return '';
+        }
+
+        $direction = UiDesignSystem::direction($project);
+        $list = $screens->map(fn ($screen) => "- {$screen->slug}: {$screen->name}. {$screen->description}")->implode("\n");
+        $palettes = implode(', ', config('ui_generation.palettes'));
+        $neutrals = implode(', ', config('ui_generation.neutrals'));
+        $fonts = collect(config('ui_generation.typography'))->map(fn ($type, $key) => "{$key} ({$type['sans']})")->implode(', ');
+        $max = (int) config('ui_generation.max_screens_total', 8);
+
+        return "\n\n" . <<<TXT
+TAMPILAN (PROTOTYPE) YANG SUDAH ADA:
+Warna utama: {$direction['primary']}. Warna netral: {$direction['neutral']}. Font: {$direction['typography']}.
+Daftar layar (slug: nama. isi):
+{$list}
+
+ATURAN PERUBAHAN TAMPILAN:
+- "ui_only": true jika permintaan HANYA soal tampilan (warna, font, tata letak, gaya, teks, tombol, gambar, urutan elemen, tambah/hapus layar yang fiturnya sudah ada di PRD). Dalam kasus ini kembalikan HANYA key "change_summary", "title" (tidak berubah), "ui_only", "ui_design", dan "ui_changes". JANGAN tulis PRD, database, rencana kerja, atau key lain. Selain itu false, dan semua key wajib ada.
+- "ui_design": isi hanya key yang diminta berubah untuk SELURUH aplikasi, selain itu {}. Pilihan "primary": {$palettes}. Pilihan "neutral": {$neutrals}. Pilihan "typography": {$fonts}. Sistem langsung menerapkannya ke semua layar, jadi jangan diulang di "ui_changes". Kalau warna yang diminta tidak ada, pilih yang paling dekat.
+- "ui_changes": daftar layar yang isinya harus berubah, masing-masing {"slug": "...", "change": "..."}. "change" adalah instruksi konkret untuk desainer: elemen apa yang ditambah, diubah, atau dihapus, posisinya, dan isinya. Jangan kabur.
+  - Perubahan gaya menyeluruh yang bukan warna utama, netral, atau font (misal mode gelap, sudut lebih bulat): masukkan SEMUA layar.
+  - Pengguna menyebut layar tertentu: hanya layar itu.
+  - Perubahan fitur atau data ("ui_only": false): hanya layar yang benar-benar terdampak, maksimal 3. Kosongkan [] jika tidak ada yang terlihat oleh pengguna (misal ganti hosting).
+  - Butuh layar baru: pakai slug baru (huruf kecil, tanda hubung) dan tambahkan "name" serta isi layarnya di "change". Sertakan juga satu layar yang sudah ada untuk diberi tautan ke layar baru itu. Total layar maksimal {$max}.
+  - Pengguna meminta layar dihapus secara jelas: {"slug": "...", "remove": true}. Jangan pernah menghapus layar tanpa diminta.
+- "change_summary" juga menyebut perubahan tampilannya.
+TXT;
     }
 
     protected static function coreRules(): string
@@ -163,9 +202,12 @@ KETERLACAKAN DAN BAGIAN LAIN:
 TXT;
     }
 
-    protected static function jsonShape(bool $change): string
+    protected static function jsonShape(bool $change, bool $ui = false): string
     {
         $summary = $change ? "  \"change_summary\": \"Sudah aku tambahkan fitur ... Tabel ... dan task T-04 juga ikut diperbarui.\",\n" : '';
+        if ($ui) {
+            $summary .= "  \"ui_only\": false,\n  \"ui_design\": {},\n  \"ui_changes\": [{\"slug\": \"slug-layar\", \"change\": \"Tambahkan kolom ... di tabel, di antara ... dan ...\"}],\n";
+        }
 
         return "{\n" . $summary . <<<'TXT'
   "title": "Nama proyek yang deskriptif dan profesional",

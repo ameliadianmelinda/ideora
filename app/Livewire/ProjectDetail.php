@@ -146,14 +146,17 @@ class ProjectDetail extends Component
         }
 
         $reply = $result['summary'] ?: 'Sudah aku perbarui. Cek hasilnya ya.';
-        if ($this->project->screens()->exists()) {
-            $reply .= "\n\nCatatan: tampilan (prototype) masih dari versi sebelumnya. Klik \"Buat ulang\" di tab Tampilan kalau ingin ikut diperbarui.";
+        $changes = $result['ui']['screens'] ?? [];
+        if ($changes !== []) {
+            $names = $this->project->screens()->whereKey(array_keys($changes))->pluck('name')->implode(', ');
+            $reply .= "\n\nSekarang aku perbarui layarnya: {$names}. Sekitar 1 menit per layar, lihat di tab Tampilan.";
         }
 
         $this->project->messages()->create([
             'role' => 'assistant',
             'content' => $reply,
-            'meta' => ['type' => 'change'],
+            // "screens" (id => what to change) is what generateScreen() still has to apply
+            'meta' => ['type' => 'change'] + ($changes !== [] ? ['request' => $text, 'screens' => $changes] : []),
         ]);
 
         $this->dispatch('refresh-sidebar');
@@ -162,13 +165,15 @@ class ProjectDetail extends Component
             'success' => true,
             'title' => $this->project->title,
             'description' => $this->project->description,
+            'ui_changed' => $result['ui']['changed'] ?? false,
+            'screen_ids' => array_keys($changes),
         ];
     }
 
     /**
      * Ask the AI for the updated spec and replace the project data with it.
      *
-     * @return array ['summary' => string] | ['error' => string]
+     * @return array ['summary' => string, 'ui' => array] | ['error' => string]
      */
     protected function applyChange(string $requestText): array
     {
@@ -191,7 +196,18 @@ class ProjectDetail extends Component
                     fn ($idea) => mb_strtolower($idea) !== mb_strtolower(rtrim(trim($requestText), '.!; ')),
                 ));
 
-            DB::transaction(function () use ($data, $suggestions) {
+            // Only the look changes: the PRD, database and work plan stay as they are
+            if (($data['ui_only'] ?? false) === true) {
+                $ui = DB::transaction(fn () => ProjectStudio::applyUiChange($this->project, $data));
+                if (! $ui['changed']) {
+                    return ['error' => 'AI belum menemukan bagian tampilan yang perlu diubah. Coba tulis lebih jelas ya.'];
+                }
+                $this->project->update(['chat_suggestions' => $suggestions ?: null]);
+
+                return ['summary' => Str::limit(trim((string) ($data['change_summary'] ?? '')), 600), 'ui' => $ui];
+            }
+
+            $ui = DB::transaction(function () use ($data, $suggestions) {
                 $this->project->update([
                     'title' => $data['title'],
                     'description' => $data['description'] ?? $this->project->description,
@@ -245,6 +261,8 @@ class ProjectDetail extends Component
                         'price' => $item['price'] ?? 0,
                     ]);
                 }
+
+                return ProjectStudio::applyUiChange($this->project, $data);
             });
 
             // Reload relationships to refresh the result panel
@@ -252,7 +270,7 @@ class ProjectDetail extends Component
             $this->editTitleInput = $this->project->title;
             $this->editDescInput = (string) $this->project->description;
 
-            return ['summary' => Str::limit(trim((string) ($data['change_summary'] ?? '')), 600)];
+            return ['summary' => Str::limit(trim((string) ($data['change_summary'] ?? '')), 600), 'ui' => $ui];
         } catch (\Throwable $e) {
             Log::error('Error updating project via AI: ' . $e->getMessage());
 
@@ -360,12 +378,15 @@ class ProjectDetail extends Component
         @set_time_limit(420); // up to two AI attempts of 180 seconds
         $this->project->load(['dbSchemas.columns', 'screens']);
 
-        $result = ProjectStudio::buildScreen($this->project, $screen);
+        // A change from the chat edits the screen; it stays open (and can be retried) until it worked
+        $change = ProjectStudio::pendingChange($this->project, $screen);
+        $result = ProjectStudio::buildScreen($this->project, $screen, $change);
 
         if (isset($result['error'])) {
             $screen->update(['status' => 'failed', 'error' => Str::limit($result['error'], 490)]);
         } else {
             $screen->update(['status' => 'ready', 'code' => $result['code'], 'error' => null]);
+            ProjectStudio::closeChange($this->project, $screen);
         }
 
         $this->announceUiDone();
@@ -419,10 +440,11 @@ class ProjectDetail extends Component
         }
 
         $lastUi = $this->project->messages()->where('role', 'assistant')->get()
-            ->last(fn ($message) => in_array($message->type(), ['ui_plan', 'ui_done'], true));
-        if (! $lastUi || $lastUi->type() !== 'ui_plan') {
+            ->last(fn ($message) => in_array($message->type(), ['ui_plan', 'ui_done'], true) || isset($message->meta['screens']));
+        if (! $lastUi || $lastUi->type() === 'ui_done') {
             return;
         }
+        $isChange = $lastUi->type() === 'change';
 
         $ready = $screens->where('status', 'ready')->count();
         $failed = $screens->where('status', 'failed')->count();
@@ -430,8 +452,11 @@ class ProjectDetail extends Component
         $content = $ready > 0
             ? "Tampilan selesai! {$ready} layar siap dicoba. Klik tombol di dalam prototype untuk pindah layar, lalu pakai \"Salin kode\" untuk mengambil kodenya."
             : 'Maaf, tampilannya belum berhasil dibuat.';
+        if ($isChange) {
+            $content = $failed > 0 ? 'Pembaruan tampilan selesai, tapi belum semuanya berhasil.' : 'Tampilannya sudah diperbarui. Cek di tab Tampilan ya.';
+        }
         if ($failed > 0) {
-            $content .= " {$failed} layar gagal dibuat, klik \"Coba lagi\" di layar tersebut (gratis).";
+            $content .= " {$failed} layar gagal " . ($isChange ? 'diperbarui' : 'dibuat') . ", klik \"Coba lagi\" di layar tersebut (gratis).";
         }
 
         $this->project->messages()->create([

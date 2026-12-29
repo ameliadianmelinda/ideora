@@ -357,6 +357,124 @@ class UiGenerationPipelineTest extends TestCase
         $this->assertStringContainsString('2 dari 3 layar belum dibuat', $html);
     }
 
+    /** A project with three finished screens and a chat answer from the fake AI. */
+    protected function studioWithScreens(array $answer, ?string $screenAnswer = null): array
+    {
+        $user = $this->newUserWithWorkspace();
+        $project = Project::create([
+            'user_id' => $user->id,
+            'workspace_id' => $user->current_workspace_id,
+            'title' => 'Kasir Warung',
+            'slug' => 'kasir-' . Str::random(4),
+            'description' => 'Kasir sederhana.',
+            'prd_markdown' => '# PRD — Kasir Warung',
+            'ui_platform' => 'web',
+            'ui_theme' => 'teal',
+            'ui_style' => UiDesignSystem::applyPreferences(['primary' => 'teal', 'neutral' => 'slate'], ['style' => 'auto', 'color' => 'teal']),
+            'ui_generation_count' => 1,
+        ]);
+        $project->dbSchemas()->create(['table_name' => 'sales', 'table_desc' => 'Penjualan']);
+        foreach (['masuk', 'beranda', 'laporan'] as $index => $slug) {
+            $project->screens()->create([
+                'slug' => $slug, 'name' => ucfirst($slug), 'description' => 'Layar ' . $slug, 'sort_order' => $index, 'status' => 'ready',
+                'code' => '<main class="bg-slate-50"><button class="bg-teal-600 hover:bg-teal-700">Isi ' . $slug . '</button></main>',
+            ]);
+        }
+
+        $this->fakeOverride = function (Request $request) use ($answer, $screenAnswer) {
+            $prompt = (string) ($request->data()['messages'][0]['content'] ?? '');
+            $isScreen = str_contains($prompt, 'OUTPUT: only the markup');
+            $this->prompts[] = ['kind' => $isScreen ? 'screen' : 'project', 'prompt' => $prompt];
+            $content = $isScreen
+                ? ($screenAnswer ?? "<<<HTML\n<main>" . str_repeat('<p class="text-sm">Grafik penjualan baru.</p>', 8) . "</main>\nHTML>>>")
+                : json_encode($answer);
+
+            return Http::response(['choices' => [['message' => ['content' => $content]]]]);
+        };
+
+        return [Livewire::actingAs($user)->test(ProjectDetail::class, ['project' => $project]), $project];
+    }
+
+    public function test_a_colour_change_in_the_chat_recolours_every_screen_right_away(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([
+            'title' => 'Kasir Warung', 'change_summary' => 'Warnanya jadi biru.', 'ui_only' => true, 'ui_design' => ['primary' => 'blue', 'neutral' => 'hitam'], 'ui_changes' => [],
+        ]);
+
+        $result = $studio->call('sendMessage', 'Ganti warnanya jadi biru')->effects['returns'][0];
+
+        $this->assertTrue($result['success'] ?? false, json_encode($result));
+        $this->assertTrue($result['ui_changed']);
+        $this->assertSame([], $result['screen_ids']);
+        $project->refresh();
+        $this->assertSame('blue', $project->ui_style['primary']);
+        $this->assertSame('slate', $project->ui_style['neutral']);
+        $this->assertSame('blue', $project->ui_style['choice']['color']);
+        foreach ($project->screens as $screen) {
+            $this->assertStringContainsString('bg-blue-600 hover:bg-blue-700', $screen->code);
+            $this->assertStringNotContainsString('teal', $screen->code);
+            $this->assertSame('ready', $screen->status);
+        }
+        // Only the look changed: the rest of the project is untouched
+        $this->assertSame('# PRD — Kasir Warung', $project->prd_markdown);
+        $this->assertSame(1, $project->dbSchemas()->count());
+    }
+
+    public function test_a_change_of_one_screen_edits_that_screen_and_keeps_the_old_one_visible(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([
+            'title' => 'Kasir Warung', 'change_summary' => 'Grafik ditambahkan.', 'ui_only' => true, 'ui_design' => [], 'ui_changes' => [
+                ['slug' => 'beranda', 'change' => 'Tambahkan grafik penjualan di atas tombol.'],
+                ['slug' => 'stok', 'name' => 'Stok', 'change' => 'Tabel stok barang.'],
+            ],
+        ]);
+        $home = $project->screens()->where('slug', 'beranda')->first();
+
+        $result = $studio->call('sendMessage', 'Tambah grafik di beranda dan halaman stok')->effects['returns'][0];
+        $new = $project->screens()->where('slug', 'stok')->first();
+        $this->assertSame([$home->id, $new->id], $result['screen_ids']);
+        $this->assertStringContainsString('Layar ini belum diperbarui', $studio->html());
+        $this->get("/dashboard/projects/{$project->slug}/screens/{$home->id}/preview")->assertOk()->assertSee('Isi beranda');
+
+        $studio->call('generateScreen', $home->id);
+        $studio->call('generateScreen', $new->id);
+
+        $prompts = collect($this->prompts)->where('kind', 'screen')->pluck('prompt')->values();
+        $this->assertStringContainsString('Tambahkan grafik penjualan di atas tombol.', $prompts[0]);
+        $this->assertStringContainsString('Isi beranda', $prompts[0]);
+        $this->assertStringContainsString('design and code ONE screen, "Stok"', $prompts[1]);
+        $this->assertStringContainsString('Grafik penjualan baru', $home->fresh()->code);
+        $this->assertSame('', ProjectStudio::pendingChange($project, $home));
+        $this->assertStringContainsString('Isi laporan', $project->screens()->where('slug', 'laporan')->first()->code);
+        $this->assertStringContainsString('Tampilannya sudah diperbarui', $project->messages()->get()->last()->content);
+    }
+
+    public function test_a_failed_edit_keeps_the_old_screen_and_can_be_retried(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([
+            'title' => 'Kasir Warung', 'change_summary' => 'Oke.', 'ui_only' => true, 'ui_design' => [], 'ui_changes' => [['slug' => 'beranda', 'change' => 'Tambahkan grafik.']],
+        ], "<<<HTML\n<main>" . str_repeat('<p>Terpotong</p>', 30) . '<div class="p-');
+        $home = $project->screens()->where('slug', 'beranda')->first();
+
+        $studio->call('sendMessage', 'Tambah grafik di beranda');
+        $studio->call('generateScreen', $home->id);
+
+        $this->assertSame('failed', $home->fresh()->status);
+        $this->assertStringContainsString('Isi beranda', $home->fresh()->code);
+        $this->assertStringContainsString('Tambahkan grafik.', ProjectStudio::pendingChange($project, $home));
+        $this->assertStringContainsString('Layar ini gagal diperbarui', $studio->html());
+    }
+
+    public function test_a_look_request_that_changes_nothing_is_refunded(): void
+    {
+        [$studio, $project] = $this->studioWithScreens(['title' => 'Kasir Warung', 'ui_only' => true, 'ui_changes' => [['slug' => 'masuk', 'change' => '']]]);
+
+        $result = $studio->call('sendMessage', 'Bikin lebih bagus')->effects['returns'][0];
+
+        $this->assertArrayHasKey('error', $result);
+        $this->assertSame(100, (int) Workspace::find($project->workspace_id)->tokens_balance);
+    }
+
     protected function newUserWithWorkspace(): User
     {
         $user = User::factory()->create();

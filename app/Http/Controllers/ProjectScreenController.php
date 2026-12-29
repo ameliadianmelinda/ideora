@@ -34,7 +34,7 @@ class ProjectScreenController extends Controller
             ->whereIn('workspace_id', auth()->user()->workspaces()->pluck('workspaces.id'))
             ->firstOrFail();
 
-        $screen = $project->screens()->whereKey($screenId)->where('status', 'ready')->firstOrFail();
+        $screen = $project->screens()->whereKey($screenId)->whereNotNull('code')->firstOrFail();
         $screen->setRelation('project', $project);
 
         return $screen;
