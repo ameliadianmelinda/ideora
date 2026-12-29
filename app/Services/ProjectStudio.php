@@ -442,6 +442,20 @@ class ProjectStudio
         }
     }
 
+    /**
+     * What the user can do about a failed change, without showing the technical error.
+     */
+    public static function failureHint(string $error): string
+    {
+        return match (true) {
+            str_contains($error, 'berkas .env') => 'API key AI belum diisi di file .env laptop ini.',
+            // 5/6/7: server not found or refused, 35/60: the network (e.g. an office or school firewall) intercepts the connection
+            (bool) preg_match('/cURL error (5|6|7|35|56|60)\b/', $error) => 'Server AI tidak bisa dihubungi dari jaringan ini. Coba ganti internet, misalnya ke hotspot HP, lalu kirim lagi.',
+            str_contains($error, 'bagian tampilan') => 'Coba sebutkan layar atau bagian yang mau diubah.',
+            default => 'Coba kirim lagi ya.',
+        };
+    }
+
     public static function isTransientError(string $error): bool
     {
         return (bool) preg_match('/timeout|timed out|bad_gateway|gateway|overloaded|unavailable|rate.?limit|\b(429|500|502|503|504)\b|cURL error 28/i', $error);

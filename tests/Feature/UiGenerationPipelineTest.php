@@ -465,6 +465,18 @@ class UiGenerationPipelineTest extends TestCase
         $this->assertStringContainsString('Layar ini gagal diperbarui', $studio->html());
     }
 
+    public function test_a_blocked_network_is_explained_in_the_chat(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([]);
+        $this->fakeOverride = fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 60: SSL certificate problem');
+
+        $studio->call('sendMessage', 'Ubah warna webnya jadi pink');
+
+        $this->assertStringContainsString('Coba ganti internet', $project->messages()->get()->last()->content);
+        $this->assertSame(100, (int) Workspace::find($project->workspace_id)->tokens_balance);
+        $this->assertSame('Coba kirim lagi ya.', ProjectStudio::failureHint('Gagal melakukan parsing JSON'));
+    }
+
     public function test_a_look_request_that_changes_nothing_is_refunded(): void
     {
         [$studio, $project] = $this->studioWithScreens(['title' => 'Kasir Warung', 'ui_only' => true, 'ui_changes' => [['slug' => 'masuk', 'change' => '']]]);

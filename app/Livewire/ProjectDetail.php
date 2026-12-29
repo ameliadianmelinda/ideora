@@ -137,7 +137,7 @@ class ProjectDetail extends Component
 
             $this->project->messages()->create([
                 'role' => 'assistant',
-                'content' => "Maaf, perubahannya belum berhasil. {$cost} token kamu sudah dikembalikan. Coba kirim lagi ya.",
+                'content' => "Maaf, perubahannya belum berhasil. {$cost} token kamu sudah dikembalikan. " . ProjectStudio::failureHint($result['error']),
                 'meta' => ['type' => 'error'],
             ]);
 
