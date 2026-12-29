@@ -509,6 +509,101 @@ class UiGenerationPipelineTest extends TestCase
         $this->assertSame(100, (int) Workspace::find($project->workspace_id)->tokens_balance);
     }
 
+    public function test_a_website_becomes_a_mobile_app_on_every_screen_without_waiting_for_the_ai(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([]);
+
+        $result = $studio->call('sendMessage', 'aku mau ubah layout website yg sekarang jadi mobile apps ya')->effects['returns'][0];
+
+        $this->assertTrue($result['success'] ?? false, json_encode($result));
+        $this->assertSame([], $this->prompts);
+        $this->assertSame('mobile', $project->fresh()->ui_platform);
+        $this->assertCount(3, $result['screen_ids']);
+        foreach ($result['screen_ids'] as $id) {
+            $studio->call('generateScreen', $id);
+        }
+        $this->assertCount(3, $this->prompts);
+        foreach ($this->prompts as $item) {
+            $this->assertStringContainsString('native mobile app screen', $item['prompt']);
+            $this->assertStringContainsString('PLATFORM LAYOUT', $item['prompt']);
+        }
+        $this->assertSame(3, $project->screens()->where('status', 'ready')->where('code', 'like', '%Grafik penjualan baru%')->count());
+
+        foreach (['kirim notifikasi ke hp', 'ubah tampilannya jadi mobile dan tambah grafik', 'jangan ubah tampilan jadi mobile', 'tambah login versi android'] as $text) {
+            $this->assertNull(ProjectStudio::plainLookRequest($text), $text);
+        }
+        $this->assertNull(ProjectStudio::plainLookRequest('ubah tampilan jadi mobile', 'mobile'));
+    }
+
+    public function test_a_change_for_the_whole_app_reaches_every_screen(): void
+    {
+        // The AI gives one instruction for all screens
+        [$studio, $project] = $this->studioWithScreens(['ui_only' => true, 'change_summary' => 'Oke.', 'ui_all' => 'Pakai mode gelap.', 'ui_changes' => []]);
+        $result = $studio->call('sendMessage', 'bikin mode gelap')->effects['returns'][0];
+        $this->assertCount(3, $result['screen_ids'] ?? [], json_encode($result));
+        $this->assertCount(1, $this->prompts);
+        $this->assertStringNotContainsString('PRD — Kasir Warung', $this->prompts[0]['prompt']);
+
+        // The AI only lists one screen although the user asked for all of them
+        [$studio, $project] = $this->studioWithScreens(['ui_only' => true, 'change_summary' => 'Oke.', 'ui_changes' => [['slug' => 'beranda', 'change' => 'Judul lebih besar.']]]);
+        $result = $studio->call('sendMessage', 'besarkan judul di semua layar')->effects['returns'][0];
+        $this->assertCount(3, $result['screen_ids'] ?? []);
+        $this->assertFalse(ProjectStudio::asksForEveryScreen('tambah filter di semua transaksi'));
+    }
+
+    public function test_broken_ai_answers_are_tried_again(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([]);
+        $home = $project->screens()->where('slug', 'beranda')->first();
+        $spec = self::spec('Kasir Warung', 'Kasir // versi baru.', []);
+        unset($spec['costs']);
+        $project->costs()->create(['type' => 'one_time', 'name' => 'Domain', 'price' => 1]);
+        $answers = [
+            'ini bukan JSON',                    // look prompt
+            '{"title": rusak',                   // full prompt, first attempt
+            json_encode($spec + ['change_summary' => 'Oke.', 'ui_changes' => [['slug' => 'beranda', 'change' => 'Tambah diskon.']]], JSON_UNESCAPED_SLASHES),
+            "<<<HTML\n<main>" . str_repeat('<p>Terpotong</p>', 30) . '<div class="p-', // screen, cut off
+            "<<<HTML\n<main>" . str_repeat('<p>Diskon baru</p>', 30) . "</main>\nHTML>>>",
+        ];
+        $this->fakeOverride = function () use (&$answers) {
+            return Http::response(['choices' => [['message' => ['content' => array_shift($answers)]]]]);
+        };
+
+        $result = $studio->call('sendMessage', 'Tambah fitur diskon')->effects['returns'][0];
+        $this->assertTrue($result['success'] ?? false, json_encode($result));
+        $this->assertSame('Kasir // versi baru.', $project->fresh()->description);
+        // Parts missing from the answer keep their content
+        $this->assertSame(1, $project->dbSchemas()->count());
+        $this->assertSame(1, $project->costs()->count());
+
+        $studio->call('generateScreen', $home->id);
+        $this->assertSame([], $answers);
+        $this->assertStringContainsString('Diskon baru', $home->fresh()->code);
+    }
+
+    public function test_screens_wait_when_the_network_is_blocked_and_the_done_message_follows_a_retry(): void
+    {
+        [$studio, $project] = $this->studioWithScreens(['ui_only' => true, 'change_summary' => 'Oke.', 'ui_changes' => [['slug' => 'beranda', 'change' => 'Tambah grafik.']]]);
+        $home = $project->screens()->where('slug', 'beranda')->first();
+        $studio->call('sendMessage', 'Tambah grafik di beranda');
+        $good = $this->fakeOverride;
+
+        $this->fakeOverride = fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 60: SSL certificate problem');
+        $result = $studio->call('generateScreen', $home->id)->effects['returns'][0];
+        $this->assertTrue($result['blocked'] ?? false);
+        $this->assertSame('pending', $home->fresh()->status);
+
+        $this->fakeOverride = fn () => Http::response(['choices' => [['message' => ['content' => 'maaf']]]]);
+        $studio->call('generateScreen', $home->id);
+        $this->assertStringContainsString('1 layar gagal', $project->messages()->get()->last()->content);
+        $count = $project->messages()->count();
+
+        $this->fakeOverride = $good;
+        $studio->call('generateScreen', $home->id);
+        $this->assertSame($count, $project->messages()->count());
+        $this->assertStringContainsString('Tampilannya sudah diperbarui', $project->messages()->get()->last()->content);
+    }
+
     protected function newUserWithWorkspace(): User
     {
         $user = User::factory()->create();

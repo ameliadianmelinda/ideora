@@ -57,7 +57,6 @@ class CreateProject extends Component
             return ['error' => 'Saldo koin Anda tidak mencukupi untuk membuat proyek baru (Dibutuhkan 10 Token).'];
         }
 
-        @set_time_limit(180);
         // API key loading and configurations are handled within AIService
 
         // 1. Prepare tech preference text
@@ -87,7 +86,7 @@ class CreateProject extends Component
 
         // 4. API Request
         try {
-            $aiResult = AIService::call($prompt);
+            $aiResult = AIService::retry(fn () => AIService::call($prompt));
             if (isset($aiResult['error'])) {
                 return ['error' => \App\Services\ProjectStudio::readableError($aiResult['error'])];
             }

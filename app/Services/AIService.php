@@ -89,8 +89,11 @@ class AIService
                         }
                     }
 
-                    // 4. Sanitize JSON (remove comments, trailing commas, escape literal control characters)
-                    $rawJson = static::sanitizeJson($rawJson);
+                    // 4. Sanitize JSON (remove comments, trailing commas, escape literal control characters).
+                    //    Only when needed: in valid JSON a "//" inside a text would be cut off as a comment
+                    if (! is_array(json_decode($rawJson, true))) {
+                        $rawJson = static::sanitizeJson($rawJson);
+                    }
 
                     // 5. Attempt to repair truncated JSON (model cut off mid-response)
                     //    Count unmatched braces and close them
@@ -106,7 +109,7 @@ class AIService
                         }
                     }
 
-                    if (json_last_error() !== JSON_ERROR_NONE || empty($data['title'])) {
+                    if (json_last_error() !== JSON_ERROR_NONE || (empty($data['title']) && ($data['ui_only'] ?? false) !== true)) {
                         $jsonErrorMsg = json_last_error_msg();
                         $tailSnippet  = mb_substr($rawJson, -300);
                         
@@ -134,6 +137,23 @@ class AIService
         return [
             'error' => "Semua API Key (" . $totalKeys . ") untuk " . strtoupper($provider) . " gagal digunakan atau habis kuotanya. Error terakhir: {$lastError}"
         ];
+    }
+
+    /**
+     * Run call() or complete() again when it failed: one slow or broken answer is no reason to give up.
+     * Not when the server is out of reach or the first attempt already took more than two minutes.
+     */
+    public static function retry(callable $ask, int $limit = 320): array
+    {
+        $started = time();
+        @set_time_limit($limit);
+        $result = $ask();
+        if (isset($result['error']) && ! ProjectStudio::isBlocked($result['error']) && time() - $started < 120) {
+            sleep(2);
+            $result = $ask();
+        }
+
+        return $result;
     }
 
     /**

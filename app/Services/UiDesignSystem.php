@@ -90,6 +90,7 @@ class UiDesignSystem
     {
         $platform = $project->ui_platform === 'mobile' ? 'mobile' : 'web';
         $direction = self::direction($project);
+        $tokens = self::tokens($direction, $platform);
         $typography = self::typography($direction);
 
         return self::render('revise', [
@@ -100,7 +101,11 @@ class UiDesignSystem
             'screens' => $project->screens
                 ->map(fn ($item) => '- #screen:' . $item->slug . ' -> ' . $item->name)
                 ->implode("\n"),
-            'direction' => self::directionBlock($direction, self::tokens($direction, $platform), $typography),
+            'direction' => self::directionBlock($direction, $tokens, $typography),
+            // Moving to the other platform: the same layout and navigation rules as for a new screen
+            'layout' => str_contains($change, ProjectStudio::CONVERT)
+                ? "PLATFORM LAYOUT (the old layout is replaced by this one)\n" . self::render('layout-' . $platform, $tokens) . "\n- " . self::navigationRule($project, $screen, $platform, $tokens) . "\n\n"
+                : '',
             'font_sans' => $typography['sans'],
             'font_display' => $typography['display'],
             'font_mono' => isset($typography['mono']) ? ', font-mono is ' . $typography['mono'] : '',

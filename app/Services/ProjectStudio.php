@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\ProjectScreen;
 use App\Models\Workspace;
 use App\Models\WorkspaceTransaction;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
@@ -214,7 +215,7 @@ class ProjectStudio
      */
     public static function planScreens(Project $project, string $platform, array $preferences = []): array
     {
-        $result = AIService::complete(UiDesignSystem::planPrompt($project, $platform, $preferences), true, 120);
+        $result = AIService::retry(fn () => AIService::complete(UiDesignSystem::planPrompt($project, $platform, $preferences), true, 120));
         if (isset($result['error'])) {
             return ['error' => $result['error']];
         }
@@ -272,13 +273,28 @@ class ProjectStudio
         $prompt = $revise
             ? UiDesignSystem::revisePrompt($project, $screen, $change)
             : UiDesignSystem::screenPrompt($project, $screen);
-        $result = AIService::complete($prompt, false, 180);
 
-        // The AI gateway sometimes times out or returns a 5xx: try once more before giving up
-        if (isset($result['error']) && self::isTransientError($result['error'])) {
-            sleep(2);
-            $result = AIService::complete($prompt, false, 180);
+        // The AI gateway sometimes times out, returns a 5xx or cuts the answer off: up to three attempts,
+        // but no new one after 200 seconds (generateScreen allows 420 for the whole request)
+        $started = time();
+        for ($attempt = 1; ; $attempt++) {
+            $result = self::requestScreen($prompt, $revise ? (string) $screen->code : null);
+            if (! isset($result['error']) || $attempt === 3 || self::isBlocked($result['error']) || time() - $started > 200) {
+                return $result;
+            }
+            Log::warning("Screen \"{$screen->slug}\" attempt {$attempt} failed, trying again: {$result['error']}");
+            if (self::isTransientError($result['error'])) {
+                sleep(2);
+            }
         }
+    }
+
+    /**
+     * One attempt at the markup of a screen. $current is the existing markup when the screen is edited.
+     */
+    protected static function requestScreen(string $prompt, ?string $current): array
+    {
+        $result = AIService::complete($prompt, false, 180);
         if (isset($result['error'])) {
             return ['error' => $result['error']];
         }
@@ -288,7 +304,7 @@ class ProjectStudio
             return ['error' => 'Kode tampilan dari AI tidak lengkap. Coba buat ulang layar ini ya.'];
         }
         // An edit never replaces a good screen with an answer that was cut off or changed nothing
-        if ($revise && (! str_contains($result['text'], 'HTML>>>') && ! str_ends_with(rtrim($code), '>') || $code === $screen->code)) {
+        if ($current !== null && (! str_contains($result['text'], 'HTML>>>') && ! str_ends_with(rtrim($code), '>') || $code === $current)) {
             return ['error' => 'Perubahan layar dari AI tidak lengkap. Coba lagi ya.'];
         }
 
@@ -297,12 +313,13 @@ class ProjectStudio
 
     /**
      * Apply the "ui_design" and "ui_changes" of a chat change (see ProjectSpecPrompt::uiRules).
-     * Colours and fonts are swapped right away in every screen. Screens whose content changes become
+     * Colours and fonts are swapped right away in every screen. "ui_platform" (web to mobile or back) and
+     * "ui_all" change every screen. $request is what the user typed. Screens whose content changes become
      * "pending" and keep their old code, so they stay visible until generateScreen() has the new one.
      *
      * @return array{changed: bool, screens: array<int, string>} screens: id => what to change
      */
-    public static function applyUiChange(Project $project, array $data): array
+    public static function applyUiChange(Project $project, array $data, string $request = ''): array
     {
         $screens = $project->screens()->get();
         if ($screens->isEmpty()) {
@@ -344,7 +361,25 @@ class ProjectStudio
             }
         }
 
-        // 2. Changes per screen
+        // 2. Changes for the whole app: never leave it to the AI to list every screen
+        $everywhere = Str::limit(trim(is_string($data['ui_all'] ?? null) ? $data['ui_all'] : ''), 1200);
+        $current = $project->ui_platform === 'mobile' ? 'mobile' : 'web';
+        $platform = $data['ui_platform'] ?? null;
+        if (in_array($platform, ['web', 'mobile'], true) && $platform !== $current) {
+            $project->update(['ui_platform' => $platform]);
+            $changed = true;
+            $everywhere = trim(self::convertInstruction($platform) . ' ' . $everywhere);
+        }
+        if ($everywhere === '' && ! empty($data['ui_changes']) && self::asksForEveryScreen($request)) {
+            $everywhere = 'Terapkan permintaan pengguna di layar ini juga, dengan gaya yang sama seperti layar lain.';
+        }
+        if ($everywhere !== '') {
+            foreach ($screens as $screen) {
+                $todo[$screen->id] = trim(($todo[$screen->id] ?? '') . ' ' . $everywhere);
+            }
+        }
+
+        // 3. Changes per screen
         $total = $screens->count();
         $max = (int) config('ui_generation.max_screens_total', 8);
         foreach (is_array($data['ui_changes'] ?? null) ? $data['ui_changes'] : [] as $item) {
@@ -400,6 +435,26 @@ class ProjectStudio
         return ['changed' => $changed || $todo !== [], 'screens' => $todo];
     }
 
+    /** Start of the instruction that moves a screen to the other platform, see UiDesignSystem::revisePrompt. */
+    public const CONVERT = 'Convert this screen to a ';
+
+    protected static function convertInstruction(string $platform): string
+    {
+        return self::CONVERT . ($platform === 'mobile'
+            ? 'native mobile app screen (390px wide): remove the sidebar, the top menu and every multi-column desktop layout, use an app header and the shared bottom navigation, and turn tables into stacked list cards.'
+            : 'desktop website screen (1280px wide): replace the bottom navigation with the shared web navigation and use the width with a multi-column layout.')
+            . ' Keep the same features, copy and sample data.';
+    }
+
+    /**
+     * "di semua layar", "seluruh halaman", "tiap frame": the request is about every screen.
+     */
+    public static function asksForEveryScreen(string $request): bool
+    {
+        return (bool) preg_match('/\b(semua|seluruh|keseluruhan|setiap|tiap)(nya)?\s+(\pL+\s+)?(layar|halaman|frame|tampilan|ui|page|screen|web|website|aplikasi)/iu', $request)
+            && ! preg_match('/\b(jangan|bukan|kecuali)\b/iu', $request);
+    }
+
     /**
      * Replace Tailwind colour names, e.g. ['teal' => 'blue'] turns bg-teal-600 into bg-blue-600.
      */
@@ -444,13 +499,27 @@ class ProjectStudio
 
     /**
      * A chat request that only names a new main colour and/or font for the whole app, such as "ubah warna
-     * webnya jadi pink". It needs no AI, so it is instant and works when the AI server is out of reach.
+     * webnya jadi pink", or only asks for the other platform ($platform is the current one). It needs no AI, so it is instant and works when the AI server is out of reach.
      * Any other word (a button, a screen, "gelap") returns null and the AI handles the request.
      *
      * @return array|null the same shape as the AI answer
      */
-    public static function plainLookRequest(string $text): ?array
+    public static function plainLookRequest(string $text, string $platform = 'web'): ?array
     {
+        // "Ubah layout website jadi mobile apps": the instruction for the screens is always the same
+        $target = match (true) {
+            (bool) preg_match('/^[^,.]*\b(layout\w*|tampilan\w*|desain\w*|ui|uinya|web|webnya|website\w*)\b[^,.]*\b(jadi|menjadi|ke)\s+(versi\s+|bentuk\s+|tampilan\s+|aplikasi\s+)?(mobile|hp|android)(\s+(app|apps|aplikasi))?(\s+(ya+|dong|deh|aja|saja))*\W*$/iu', $text) => 'mobile',
+            (bool) preg_match('/^[^,.]*\b(layout\w*|tampilan\w*|desain\w*|ui|uinya|mobile)\b[^,.]*\b(jadi|menjadi|ke)\s+(versi\s+|bentuk\s+|tampilan\s+)?(web|website|desktop)(\s+(ya+|dong|deh|aja|saja))*\W*$/iu', $text) => 'web',
+            default => null,
+        };
+        if ($target !== null && $target !== $platform && ! preg_match('/\b(jangan|dan|sama|trs|terus|tambah\w*|hapus\w*)\b/iu', $text)) {
+            return [
+                'ui_only' => true,
+                'ui_platform' => $target,
+                'change_summary' => 'Oke, semua layar aku ubah ke bentuk ' . ($target === 'mobile' ? 'aplikasi mobile' : 'website') . '. Fitur dan datanya tetap sama.',
+            ];
+        }
+
         $rest = ' ' . trim(preg_replace('/[^\pL\pN]+/u', ' ', mb_strtolower($text)) ?? '') . ' ';
         $design = [];
         $labels = [];
@@ -504,14 +573,23 @@ class ProjectStudio
             str_contains($error, 'berkas .env') => 'API key AI belum diisi di file .env laptop ini.',
             // 5/6/7: server not found or refused, 35/60: the network (e.g. an office or school firewall) intercepts the connection
             (bool) preg_match('/cURL error (5|6|7|35|56|60)\b/', $error) => 'Server AI tidak bisa dihubungi dari jaringan ini. Coba ganti internet, misalnya ke hotspot HP, lalu coba lagi.',
+            self::isTransientError($error) => 'Server AI lagi sibuk atau lambat. Tunggu sebentar, lalu coba lagi.',
             str_contains($error, 'bagian tampilan') => 'Coba sebutkan layar atau bagian yang mau diubah.',
             default => 'Coba kirim lagi ya.',
         };
     }
 
+    /**
+     * The AI server cannot be reached at all from here (firewall, no internet, no API key): trying again is useless.
+     */
+    public static function isBlocked(string $error): bool
+    {
+        return (bool) preg_match('/cURL error (5|6|7|60)\b|berkas \.env/', $error);
+    }
+
     public static function isTransientError(string $error): bool
     {
-        return (bool) preg_match('/timeout|timed out|bad_gateway|gateway|overloaded|unavailable|rate.?limit|\b(429|500|502|503|504)\b|cURL error 28/i', $error);
+        return (bool) preg_match('/timeout|timed out|bad_gateway|gateway|overloaded|unavailable|rate.?limit|\b(429|500|502|503|504|52\d)\b|cURL error (28|35|52|56)\b/i', $error);
     }
 
     /**

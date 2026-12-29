@@ -104,6 +104,26 @@ TXT
     }
 
     /**
+     * Short prompt for a chat request on a project with a prototype: is it only about the look, and what
+     * changes on which screen? Much faster and more reliable than forChange(), which sends and may rewrite
+     * the whole project. The answer has "ui_only": false when the rest of the project is involved.
+     */
+    public static function forLook(Project $project, string $request): string
+    {
+        return "PERAN: Kamu adalah lead product designer yang menerjemahkan permintaan pengguna menjadi perubahan pada prototype aplikasi \"{$project->title}\" ({$project->description}).\n\n"
+            . "PERMINTAAN PENGGUNA:\n\"" . trim($request) . '"'
+            . self::uiRules($project)
+            . "\n\n" . <<<'TXT'
+KHUSUS JAWABAN INI:
+- Jika "ui_only" false (permintaan mengubah fitur, data, PRD, tech stack, rencana kerja, atau biaya), kembalikan HANYA {"ui_only": false}.
+- "change_summary": 1-2 kalimat santai (Bahasa Indonesia, sapa dengan "kamu").
+- "next_suggestions": 3 ide perubahan berikutnya untuk proyek ini, kalimat perintah, maksimal 60 karakter.
+- Output raw JSON valid tanpa markdown, dengan bentuk:
+{"ui_only": true, "change_summary": "...", "ui_design": {}, "ui_platform": null, "ui_all": "", "ui_changes": [{"slug": "slug-layar", "change": "..."}], "next_suggestions": ["...", "...", "..."]}
+TXT;
+    }
+
+    /**
      * When the project has a UI prototype, the AI also says what changes on its screens
      * (applied by ProjectStudio::applyUiChange). Empty without a prototype.
      */
@@ -115,6 +135,7 @@ TXT
         }
 
         $direction = UiDesignSystem::direction($project);
+        $platform = $project->ui_platform === 'mobile' ? 'mobile' : 'web';
         $list = $screens->map(fn ($screen) => "- {$screen->slug}: {$screen->name}. {$screen->description}")->implode("\n");
         $palettes = implode(', ', config('ui_generation.palettes'));
         $neutrals = implode(', ', config('ui_generation.neutrals'));
@@ -123,17 +144,19 @@ TXT
 
         return "\n\n" . <<<TXT
 TAMPILAN (PROTOTYPE) YANG SUDAH ADA:
+Bentuk: {$platform}.
 Warna utama: {$direction['primary']}. Warna netral: {$direction['neutral']}. Font: {$direction['typography']}.
 Daftar layar (slug: nama. isi):
 {$list}
 
 ATURAN PERUBAHAN TAMPILAN:
-- "ui_only": true jika permintaan HANYA soal tampilan (warna, font, tata letak, gaya, teks, tombol, gambar, urutan elemen, tambah/hapus layar yang fiturnya sudah ada di PRD). Dalam kasus ini kembalikan HANYA key "change_summary", "title" (tidak berubah), "ui_only", "ui_design", dan "ui_changes". JANGAN tulis PRD, database, rencana kerja, atau key lain. Selain itu false, dan semua key wajib ada.
+- "ui_only": true jika permintaan HANYA soal tampilan (warna, font, tata letak, gaya, teks, tombol, gambar, urutan elemen, tambah/hapus layar yang fiturnya sudah ada di PRD). Dalam kasus ini kembalikan HANYA key "change_summary", "title" (tidak berubah), "ui_only", "ui_design", "ui_platform", "ui_all", dan "ui_changes". JANGAN tulis PRD, database, rencana kerja, atau key lain. Selain itu false, dan semua key wajib ada.
 - "ui_design": isi hanya key yang diminta berubah untuk SELURUH aplikasi, selain itu {}. Pilihan "primary": {$palettes}. Pilihan "neutral": {$neutrals}. Pilihan "typography": {$fonts}. Sistem langsung menerapkannya ke semua layar, jadi jangan diulang di "ui_changes". Kalau warna yang diminta tidak ada, pilih yang paling dekat.
-- "ui_changes": daftar layar yang isinya harus berubah, masing-masing {"slug": "...", "change": "..."}. "change" adalah instruksi konkret untuk desainer: elemen apa yang ditambah, diubah, atau dihapus, posisinya, dan isinya. Jangan kabur.
-  - Perubahan gaya menyeluruh yang bukan warna utama, netral, atau font (misal mode gelap, sudut lebih bulat): masukkan SEMUA layar.
+- "ui_platform": "mobile" jika pengguna minta tampilannya dijadikan aplikasi mobile/HP, "web" jika minta dijadikan website, selain itu null. Sistem otomatis menyusun ulang SEMUA layar ke bentuk itu.
+- "ui_all": instruksi konkret yang berlaku untuk SEMUA layar (mode gelap, sudut lebih bulat, ganti navigasi, ubah tata letak atau gaya menyeluruh). Pakai ini setiap kali pengguna tidak menyebut layar tertentu dan permintaannya menyangkut tampilan aplikasi secara umum. Selain itu "".
+- "ui_changes": daftar layar yang isinya harus berubah secara KHUSUS, masing-masing {"slug": "...", "change": "..."}. "change" adalah instruksi konkret untuk desainer: elemen apa yang ditambah, diubah, atau dihapus, posisinya, dan isinya. Jangan kabur.
   - Pengguna menyebut layar tertentu: hanya layar itu.
-  - Perubahan fitur atau data ("ui_only": false): hanya layar yang benar-benar terdampak, maksimal 3. Kosongkan [] jika tidak ada yang terlihat oleh pengguna (misal ganti hosting).
+  - Perubahan fitur atau data ("ui_only": false): semua layar yang menampilkan fitur atau data itu, jangan ada yang terlewat. Kosongkan [] jika tidak ada yang terlihat oleh pengguna (misal ganti hosting).
   - Butuh layar baru: pakai slug baru (huruf kecil, tanda hubung) dan tambahkan "name" serta isi layarnya di "change". Sertakan juga satu layar yang sudah ada untuk diberi tautan ke layar baru itu. Total layar maksimal {$max}.
   - Pengguna meminta layar dihapus secara jelas: {"slug": "...", "remove": true}. Jangan pernah menghapus layar tanpa diminta.
 - "change_summary" juga menyebut perubahan tampilannya.
@@ -206,7 +229,7 @@ TXT;
     {
         $summary = $change ? "  \"change_summary\": \"Sudah aku tambahkan fitur ... Tabel ... dan task T-04 juga ikut diperbarui.\",\n" : '';
         if ($ui) {
-            $summary .= "  \"ui_only\": false,\n  \"ui_design\": {},\n  \"ui_changes\": [{\"slug\": \"slug-layar\", \"change\": \"Tambahkan kolom ... di tabel, di antara ... dan ...\"}],\n";
+            $summary .= "  \"ui_only\": false,\n  \"ui_design\": {},\n  \"ui_platform\": null,\n  \"ui_all\": \"\",\n  \"ui_changes\": [{\"slug\": \"slug-layar\", \"change\": \"Tambahkan kolom ... di tabel, di antara ... dan ...\"}],\n";
         }
 
         return "{\n" . $summary . <<<'TXT'

@@ -17,7 +17,7 @@ ALL SCREENS OF THIS PROTOTYPE
 PROJECT DESIGN DIRECTION
 {{direction}}
 
-TECHNICAL RULES
+{{layout}}TECHNICAL RULES
 - Tailwind CSS v4 utility classes only. Fonts are already loaded: font-sans (default) is {{font_sans}}, font-display is {{font_display}}{{font_mono}}.
 - Links to other screens MUST be <a href="#screen:SLUG"> with a slug from the list above. Other links use href="#".
 - All visible copy in Bahasa Indonesia with realistic Indonesian sample data.

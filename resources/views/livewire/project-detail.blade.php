@@ -447,12 +447,15 @@
             this.uiRunning = true;
             this.uiTotal = this.uiQueue.length;
             this.uiDone = 0;
-            while (this.uiQueue.length) {
+            const again = new Set();
+            let blocked = null;
+            while (this.uiQueue.length && ! blocked) {
                 const id = this.uiQueue.shift();
                 this.generatingId = id;
+                let result = null;
                 try {
-                    // Never wait forever on one screen (the server allows two AI attempts)
-                    await Promise.race([
+                    // Never wait forever on one screen (the server stops after 420 seconds)
+                    result = await Promise.race([
                         this.$wire.generateScreen(id),
                         new Promise((resolve, reject) => setTimeout(() => reject(new Error('timeout')), 480000)),
                     ]);
@@ -460,10 +463,20 @@
                     // The screen stays pending/failed and can be retried
                 }
                 this.uiDone++;
+                if (result && result.blocked) {
+                    blocked = result;
+                } else if (! (result && result.success) && ! again.has(id)) {
+                    // A failed screen gets one more turn after the others
+                    again.add(id);
+                    this.uiQueue.push(id);
+                    this.uiTotal++;
+                }
             }
+            this.uiQueue = [];
             this.generatingId = null;
-            this.jobOk = ! this.$root.querySelector('[data-frame][data-screen-status=failed]');
+            this.jobOk = ! blocked && ! this.$root.querySelector('[data-frame][data-screen-status=failed]');
             this.uiRunning = false;
+            if (blocked) this.failed(blocked);
             this.scrollChat();
         },
 

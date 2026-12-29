@@ -177,15 +177,8 @@ class ProjectDetail extends Component
      */
     protected function applyChange(string $requestText): array
     {
-        @set_time_limit(180);
-
         try {
-            // "Ubah warnanya jadi pink" needs no AI. Everything else gets the current state
-            // (PRD, tech stack, work plan as JSON, database, screens) + standards and size limits.
-            $plain = $this->project->screens()->exists() ? ProjectStudio::plainLookRequest($requestText) : null;
-            $aiResult = $plain
-                ? ['data' => $plain]
-                : AIService::call(ProjectSpecPrompt::forChange($this->project, $requestText));
+            $aiResult = $this->askForChange($requestText);
             if (isset($aiResult['error'])) {
                 return ['error' => $aiResult['error']];
             }
@@ -200,7 +193,7 @@ class ProjectDetail extends Component
 
             // Only the look changes: the PRD, database and work plan stay as they are
             if (($data['ui_only'] ?? false) === true) {
-                $ui = DB::transaction(fn () => ProjectStudio::applyUiChange($this->project, $data));
+                $ui = DB::transaction(fn () => ProjectStudio::applyUiChange($this->project, $data, $requestText));
                 if (! $ui['changed']) {
                     return ['error' => 'AI belum menemukan bagian tampilan yang perlu diubah. Coba tulis lebih jelas ya.'];
                 }
@@ -209,21 +202,25 @@ class ProjectDetail extends Component
                 return ['summary' => Str::limit(trim((string) ($data['change_summary'] ?? '')), 600), 'ui' => $ui];
             }
 
-            $ui = DB::transaction(function () use ($data, $suggestions) {
+            $ui = DB::transaction(function () use ($data, $suggestions, $requestText) {
                 $this->project->update([
                     'title' => $data['title'],
                     'description' => $data['description'] ?? $this->project->description,
                     'prd_markdown' => $data['prd_markdown'] ?? $this->project->prd_markdown,
-                    'first_deployment_cost' => $data['first_deployment_cost'] ?? 0,
+                    'first_deployment_cost' => $data['first_deployment_cost'] ?? $this->project->first_deployment_cost ?? 0,
                     'chat_suggestions' => $suggestions ?: null,
                 ]);
 
-                // Replace old relationships
-                $this->project->techStacks()->delete();
-                $this->project->roadmaps()->delete();
-                $this->project->milestones()->delete();
-                $this->project->dbSchemas()->delete();
-                $this->project->costs()->delete();
+                // Replace old relationships. A part missing from the answer (cut off by the AI) keeps its old content
+                if (! empty($data['tech_stacks'])) {
+                    $this->project->techStacks()->delete();
+                }
+                if (! empty($data['db_schemas'])) {
+                    $this->project->dbSchemas()->delete();
+                }
+                if (! empty($data['costs'])) {
+                    $this->project->costs()->delete();
+                }
 
                 foreach (($data['tech_stacks'] ?? []) as $tech) {
                     TechStack::create([
@@ -235,7 +232,11 @@ class ProjectDetail extends Component
                     ]);
                 }
 
-                WorkPlan::save($this->project, $data);
+                if (! empty($data['roadmaps'])) {
+                    $this->project->roadmaps()->delete();
+                    $this->project->milestones()->delete();
+                    WorkPlan::save($this->project, $data);
+                }
 
                 foreach (($data['db_schemas'] ?? []) as $table) {
                     $schema = DbSchema::create([
@@ -264,7 +265,7 @@ class ProjectDetail extends Component
                     ]);
                 }
 
-                return ProjectStudio::applyUiChange($this->project, $data);
+                return ProjectStudio::applyUiChange($this->project, $data, $requestText);
             });
 
             // Reload relationships to refresh the result panel
@@ -278,6 +279,36 @@ class ProjectDetail extends Component
 
             return ['error' => 'Terjadi kesalahan saat menyimpan perubahan. Coba lagi ya.'];
         }
+    }
+
+    /**
+     * What the request changes: ['data' => array] | ['error' => string]. The quickest way that fits:
+     * a plain colour/font/platform request needs no AI, a look request gets a short prompt, and the rest
+     * gets the whole project (PRD, tech stack, work plan, database, screens) with the standards.
+     */
+    protected function askForChange(string $requestText): array
+    {
+        if ($this->project->screens()->exists()) {
+            $plain = ProjectStudio::plainLookRequest($requestText, (string) $this->project->ui_platform);
+            if ($plain) {
+                return ['data' => $plain];
+            }
+
+            if (! preg_match('/\b(prd|tech\s*stack|roadmap|database|biaya)/i', $requestText)) {
+                @set_time_limit(90);
+                $look = AIService::complete(ProjectSpecPrompt::forLook($this->project, $requestText), true, 60);
+                if (($look['data']['ui_only'] ?? false) === true) {
+                    return $look;
+                }
+                if (isset($look['error']) && ProjectStudio::isBlocked($look['error'])) {
+                    return $look;
+                }
+            }
+        }
+
+        $prompt = ProjectSpecPrompt::forChange($this->project, $requestText);
+
+        return AIService::retry(fn () => AIService::call($prompt));
     }
 
     // ------------------------------------------------------------------
@@ -309,7 +340,6 @@ class ProjectDetail extends Component
             return $this->insufficient($cost);
         }
 
-        @set_time_limit(150);
         $this->project->loadMissing(['techStacks', 'dbSchemas']);
 
         $preferences = UiDesignSystem::preferences($style, $color);
@@ -377,15 +407,22 @@ class ProjectDetail extends Component
             return ['success' => true];
         }
 
-        @set_time_limit(420); // up to two AI attempts of 180 seconds
+        @set_time_limit(420); // see the attempts in ProjectStudio::buildScreen
         $this->project->load(['dbSchemas.columns', 'screens']);
 
         // A change from the chat edits the screen; it stays open (and can be retried) until it worked
         $change = ProjectStudio::pendingChange($this->project, $screen);
         $result = ProjectStudio::buildScreen($this->project, $screen, $change);
 
+        if (isset($result['error']) && ProjectStudio::isBlocked($result['error'])) {
+            // The other screens would fail as well: the page stops here and all of them can be resumed
+            $screen->update(['status' => 'pending', 'error' => null]);
+
+            return ['error' => ProjectStudio::readableError($result['error']), 'blocked' => true];
+        }
         if (isset($result['error'])) {
-            $screen->update(['status' => 'failed', 'error' => Str::limit($result['error'], 490)]);
+            Log::error("Screen \"{$screen->slug}\" failed: {$result['error']}");
+            $screen->update(['status' => 'failed', 'error' => Str::limit(ProjectStudio::readableError($result['error']), 490)]);
         } else {
             $screen->update(['status' => 'ready', 'code' => $result['code'], 'error' => null]);
             ProjectStudio::closeChange($this->project, $screen);
@@ -443,10 +480,12 @@ class ProjectDetail extends Component
 
         $lastUi = $this->project->messages()->where('role', 'assistant')->get()
             ->last(fn ($message) => in_array($message->type(), ['ui_plan', 'ui_done'], true) || isset($message->meta['screens']));
-        if (! $lastUi || $lastUi->type() === 'ui_done') {
+        // After "Coba lagi" the message about failed screens is brought up to date
+        $done = $lastUi?->type() === 'ui_done' ? $lastUi : null;
+        if (! $lastUi || ($done && empty($done->meta['failed']))) {
             return;
         }
-        $isChange = $lastUi->type() === 'change';
+        $isChange = $done ? ! empty($done->meta['change']) : $lastUi->type() === 'change';
 
         $ready = $screens->where('status', 'ready')->count();
         $failed = $screens->where('status', 'failed')->count();
@@ -461,11 +500,8 @@ class ProjectDetail extends Component
             $content .= " {$failed} layar gagal " . ($isChange ? 'diperbarui' : 'dibuat') . ", klik \"Coba lagi\" di layar tersebut (gratis).";
         }
 
-        $this->project->messages()->create([
-            'role' => 'assistant',
-            'content' => $content,
-            'meta' => ['type' => 'ui_done'],
-        ]);
+        $values = ['content' => $content, 'meta' => ['type' => 'ui_done', 'failed' => $failed, 'change' => $isChange]];
+        $done ? $done->update($values) : $this->project->messages()->create(['role' => 'assistant'] + $values);
     }
 
     /**
