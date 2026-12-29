@@ -14,6 +14,15 @@
                 meta.content = theme === 'light' ? '#f2f2f2' : meta.dataset.dark;
             }
         };
+        // The link in the password email carries the last chosen theme, because it may open in another browser.
+        // Used once per link, so a switch made on that page afterwards stays.
+        try {
+            const linked = new URLSearchParams(location.search).get('theme');
+            if (['light', 'dark'].includes(linked) && sessionStorage.getItem('ideora.themeLink') !== location.pathname) {
+                sessionStorage.setItem('ideora.themeLink', location.pathname);
+                localStorage.setItem('ideora.theme', linked);
+            }
+        } catch (e) {}
         apply();
 
         if (window.ideoraToggleTheme) return;

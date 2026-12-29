@@ -607,6 +607,22 @@ class AuthTest extends TestCase
         $this->from('/dashboard')->post('/verifikasi-email/kirim-ulang')->assertRedirect('/dashboard')->assertSessionHas('error');
     }
 
+    public function test_reset_link_carries_the_theme_of_the_page_that_asked_for_it(): void
+    {
+        foreach (['light' => 'light', 'dark' => 'dark', 'pink"><script>' => null] as $sent => $expected) {
+            Notification::fake();
+            \Illuminate\Support\Facades\DB::table('password_reset_tokens')->delete();
+            $user = User::where('email', self::EMAIL)->first() ?? $this->passwordUser();
+            $this->post('/lupa-kata-sandi', ['email' => self::EMAIL, 'theme' => $sent]);
+
+            Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user, $expected) {
+                parse_str(parse_url($notification->toMail($user)->actionUrl, PHP_URL_QUERY), $query);
+
+                return ($query['theme'] ?? null) === $expected && $query['email'] === self::EMAIL;
+            });
+        }
+    }
+
     public function test_reset_email_is_in_indonesian_and_links_to_reset_kata_sandi(): void
     {
         Notification::fake();

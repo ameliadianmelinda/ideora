@@ -24,10 +24,12 @@ class AppServiceProvider extends ServiceProvider
     {
         // "Lupa kata sandi" email in Bahasa Indonesia
         ResetPassword::toMailUsing(function (object $notifiable, string $token) {
+            // The theme of the page that asked for the link (see partials/theme)
+            $theme = in_array(request('theme'), ['light', 'dark'], true) ? ['theme' => request('theme')] : [];
             $url = url(route('password.reset', [
                 'token' => $token,
                 'email' => $notifiable->getEmailForPasswordReset(),
-            ], false));
+            ] + $theme, false));
             $minutes = config('auth.passwords.' . config('auth.defaults.passwords') . '.expire');
 
             return (new MailMessage)

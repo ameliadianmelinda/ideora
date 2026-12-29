@@ -22,8 +22,10 @@
                 </div>
             @endif
 
-            <form method="POST" action="{{ route('password.email') }}" x-data="{ busy: false }" x-on:submit="busy = true" x-on:pageshow.window="busy = false" class="mt-6 space-y-4">
+            <form method="POST" action="{{ route('password.email') }}" x-data="{ busy: false }" x-on:submit="busy = true; $refs.theme.value = document.documentElement.dataset.theme" x-on:pageshow.window="busy = false" class="mt-6 space-y-4">
                 @csrf
+                {{-- Goes into the emailed link, so the next page opens in the same theme --}}
+                <input type="hidden" name="theme" x-ref="theme">
                 <x-auth.input
                     id="forgot-email"
                     icon="mail"
