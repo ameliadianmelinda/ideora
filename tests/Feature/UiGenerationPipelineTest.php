@@ -401,7 +401,7 @@ class UiGenerationPipelineTest extends TestCase
             'title' => 'Kasir Warung', 'change_summary' => 'Warnanya jadi biru.', 'ui_only' => true, 'ui_design' => ['primary' => 'blue', 'neutral' => 'hitam'], 'ui_changes' => [],
         ]);
 
-        $result = $studio->call('sendMessage', 'Ganti warnanya jadi biru')->effects['returns'][0];
+        $result = $studio->call('sendMessage', 'Ganti warnanya jadi biru seperti laut')->effects['returns'][0];
 
         $this->assertTrue($result['success'] ?? false, json_encode($result));
         $this->assertTrue($result['ui_changed']);
@@ -465,12 +465,34 @@ class UiGenerationPipelineTest extends TestCase
         $this->assertStringContainsString('Layar ini gagal diperbarui', $studio->html());
     }
 
+    public function test_a_plain_colour_or_font_request_works_without_the_ai(): void
+    {
+        [$studio, $project] = $this->studioWithScreens([]);
+        $this->fakeOverride = fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 60: SSL certificate problem');
+
+        $result = $studio->call('sendMessage', 'perbaiki desain ui nya dong jadi warna hijau dengan font poppin bisa?')->effects['returns'][0];
+
+        $this->assertTrue($result['success'] ?? false, json_encode($result));
+        $project->refresh();
+        $this->assertSame('green', $project->ui_style['primary']);
+        $this->assertSame('poppins', $project->ui_style['typography']);
+        $this->assertStringContainsString('bg-green-600', $project->screens()->first()->code);
+        $this->assertStringContainsString("'Poppins'", UiDesignSystem::tailwindTheme($project->ui_style));
+
+        $this->assertSame(['primary' => 'pink'], ProjectStudio::plainLookRequest('ubah warna webnya jadi warna pink')['ui_design']);
+        $this->assertSame(['primary' => 'sky'], ProjectStudio::plainLookRequest('Ganti warnanya jadi biru muda')['ui_design']);
+        // Anything more specific is for the AI
+        foreach (['ubah tombolnya jadi hijau', 'warna beranda jadi biru', 'ganti dari biru ke hijau', 'jadi biru tua', 'jangan warna biru', 'tambah fitur diskon', 'ubah tampilannya dong'] as $text) {
+            $this->assertNull(ProjectStudio::plainLookRequest($text), $text);
+        }
+    }
+
     public function test_a_blocked_network_is_explained_in_the_chat(): void
     {
         [$studio, $project] = $this->studioWithScreens([]);
         $this->fakeOverride = fn () => throw new \Illuminate\Http\Client\ConnectionException('cURL error 60: SSL certificate problem');
 
-        $studio->call('sendMessage', 'Ubah warna webnya jadi pink');
+        $studio->call('sendMessage', 'Tambah grafik di beranda');
 
         $this->assertStringContainsString('Coba ganti internet', $project->messages()->get()->last()->content);
         $this->assertSame(100, (int) Workspace::find($project->workspace_id)->tokens_balance);

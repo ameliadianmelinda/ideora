@@ -22,6 +22,18 @@ return [
     // Tailwind palette names the AI may use as the primary color
     'palettes' => ['indigo', 'violet', 'purple', 'blue', 'sky', 'cyan', 'teal', 'emerald', 'green', 'lime', 'amber', 'orange', 'rose', 'red', 'pink'],
 
+    // Colour and font names people type in the chat. A request with only these (and filler words) is applied
+    // right away without the AI, see ProjectStudio::plainLookRequest. Longer names first.
+    'chat_colors' => [
+        'biru muda' => 'sky', 'biru langit' => 'sky', 'merah muda' => 'pink', 'merah jambu' => 'pink', 'hijau toska' => 'teal', 'hijau tosca' => 'teal',
+        'hijau' => 'green', 'green' => 'green', 'biru' => 'blue', 'blue' => 'blue', 'pink' => 'pink', 'merah' => 'red', 'red' => 'red',
+        'ungu' => 'violet', 'purple' => 'purple', 'violet' => 'violet', 'oranye' => 'orange', 'orange' => 'orange', 'oren' => 'orange', 'jingga' => 'orange',
+        'kuning' => 'amber', 'toska' => 'teal', 'tosca' => 'teal', 'teal' => 'teal', 'nila' => 'indigo', 'indigo' => 'indigo', 'cyan' => 'cyan',
+    ],
+    'chat_fonts' => [
+        'plus jakarta sans' => 'modern', 'plus jakarta' => 'modern', 'poppins' => 'poppins', 'poppin' => 'poppins', 'outfit' => 'geometric', 'nunito' => 'friendly', 'inter' => 'technical',
+    ],
+
     // Neutral scales: warm (stone), cool (slate), pure (zinc/neutral/gray)
     'neutrals' => ['slate', 'gray', 'zinc', 'neutral', 'stone'],
 
@@ -40,6 +52,13 @@ return [
             'fonts' => 'plus-jakarta-sans:400,500,600,700|instrument-serif:400,400i',
             'fits' => 'food & beverage, travel, hospitality, lifestyle, premium consumer',
             'guide' => 'font-display is an elegant serif (regular weight only): use it for the hero/page headline (large, leading-[1.05]), optionally with 1-3 key words in the primary color. Everything else in the sans.',
+        ],
+        'poppins' => [
+            'sans' => 'Poppins',
+            'display' => 'Poppins',
+            'fonts' => 'poppins:400,500,600,700,800',
+            'fits' => 'youthful consumer apps, food delivery, small business, campus',
+            'guide' => 'font-display is the same round geometric sans: titles font-semibold tracking-tight.',
         ],
         'geometric' => [
             'sans' => 'Outfit',

@@ -120,6 +120,20 @@
     });
     document.addEventListener('submit', function (event) { event.preventDefault(); });
 
+    // The markup stays hidden (see ProjectStudio::previewDocument) until Tailwind has written its styles:
+    // its reset takes away the default margin of the body. After 5 seconds it is shown anyway.
+    // setTimeout instead of requestAnimationFrame: hidden screens have no animation frames.
+    var started = Date.now();
+    (function waitForStyles() {
+        if (getComputedStyle(document.body).marginTop !== '0px' && Date.now() - started < 5000) {
+            setTimeout(waitForStyles, 30);
+            return;
+        }
+        document.documentElement.classList.add('ideora-ready');
+        parent.postMessage({ type: 'ideora-ready' }, '*');
+        background();
+    })();
+
     // The phone frame around the screen takes over its background color
     function background() {
         var el = document.body.firstElementChild;

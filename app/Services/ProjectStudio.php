@@ -443,6 +443,59 @@ class ProjectStudio
     }
 
     /**
+     * A chat request that only names a new main colour and/or font for the whole app, such as "ubah warna
+     * webnya jadi pink". It needs no AI, so it is instant and works when the AI server is out of reach.
+     * Any other word (a button, a screen, "gelap") returns null and the AI handles the request.
+     *
+     * @return array|null the same shape as the AI answer
+     */
+    public static function plainLookRequest(string $text): ?array
+    {
+        $rest = ' ' . trim(preg_replace('/[^\pL\pN]+/u', ' ', mb_strtolower($text)) ?? '') . ' ';
+        $design = [];
+        $labels = [];
+        foreach (['primary' => 'chat_colors', 'typography' => 'chat_fonts'] as $key => $list) {
+            foreach (config("ui_generation.{$list}") as $word => $value) {
+                if (! str_contains($rest, " {$word} ")) {
+                    continue;
+                }
+                if (isset($design[$key])) {
+                    return null; // two colours or fonts: "dari biru ke hijau", "biru dan hijau"
+                }
+                $design[$key] = $value;
+                $labels[$key] = $key === 'primary' ? $word : config("ui_generation.typography.{$value}.sans");
+                $rest = str_replace(" {$word} ", ' ', $rest);
+            }
+        }
+
+        $filler = 'ubah|ubahin|ubahkan|rubah|ganti|gantiin|gantikan|perbaiki|benerin|bikin|buat|buatkan|jadikan|jadi|menjadi|pakai|pake|gunakan|coba|tolong|mau|aku|saya|bisa|ga|gak|ya|yaa|dong|deh|nya|ini|itu|yang|ke|dengan|dan|sama|serta|warna|warnanya|warnain|utama|font|fontnya|tema|temanya|huruf|hurufnya|desain|desainnya|design|designnya|tampilan|tampilannya|ui|uinya|web|webnya|website|websitenya|aplikasi|aplikasinya|semua|seluruh|layar|layarnya|halaman';
+        if ($design === [] || trim(preg_replace('/\b(' . $filler . ')\b/u', '', $rest) ?? 'x') !== '') {
+            return null;
+        }
+
+        $parts = array_filter([
+            isset($labels['primary']) ? "warna utamanya jadi {$labels['primary']}" : null,
+            isset($labels['typography']) ? "fontnya jadi {$labels['typography']}" : null,
+        ]);
+
+        return [
+            'ui_only' => true,
+            'ui_design' => $design,
+            'change_summary' => 'Sudah aku ubah: ' . implode(' dan ', $parts) . ' di semua layar.',
+        ];
+    }
+
+    /**
+     * An AI error for the pop-ups: the cause the user can fix, otherwise the original message.
+     */
+    public static function readableError(string $error): string
+    {
+        $hint = self::failureHint($error);
+
+        return $hint === 'Coba kirim lagi ya.' ? $error : $hint;
+    }
+
+    /**
      * What the user can do about a failed change, without showing the technical error.
      */
     public static function failureHint(string $error): string
@@ -450,7 +503,7 @@ class ProjectStudio
         return match (true) {
             str_contains($error, 'berkas .env') => 'API key AI belum diisi di file .env laptop ini.',
             // 5/6/7: server not found or refused, 35/60: the network (e.g. an office or school firewall) intercepts the connection
-            (bool) preg_match('/cURL error (5|6|7|35|56|60)\b/', $error) => 'Server AI tidak bisa dihubungi dari jaringan ini. Coba ganti internet, misalnya ke hotspot HP, lalu kirim lagi.',
+            (bool) preg_match('/cURL error (5|6|7|35|56|60)\b/', $error) => 'Server AI tidak bisa dihubungi dari jaringan ini. Coba ganti internet, misalnya ke hotspot HP, lalu coba lagi.',
             str_contains($error, 'bagian tampilan') => 'Coba sebutkan layar atau bagian yang mau diubah.',
             default => 'Coba kirim lagi ya.',
         };
@@ -513,29 +566,32 @@ class ProjectStudio
         return trim($html);
     }
 
-    /** Content Security Policy of the preview page: Tailwind + font CDN only, no network access. */
-    public const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline' https://fonts.bunny.net; font-src https://fonts.bunny.net data:; img-src data: https:; connect-src 'none'; form-action 'none'; base-uri 'none'";
-
-    protected const TAILWIND_CDN = 'https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.13';
+    /** Content Security Policy of the preview page: inline scripts + font CDN only, no network access. */
+    public const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.bunny.net; font-src https://fonts.bunny.net data:; img-src data: https:; connect-src 'none'; form-action 'none'; base-uri 'none'";
 
     /** Part of the preview address: browsers keep a screen for a day, a changed script gets a new address. */
     public static function previewVersion(ProjectScreen $screen): string
     {
-        return $screen->updated_at?->timestamp . '-' . filemtime(resource_path('js/screen-preview.js'));
+        return $screen->updated_at?->timestamp . '-' . max(filemtime(resource_path('js/screen-preview.js')), filemtime(__FILE__));
     }
 
     /**
      * HTML document for the sandboxed preview iframe, with the fonts of the project's design direction.
      * resources/js/screen-preview.js makes it clickable: links to other screens, tabs, filters and steppers.
+     * Tailwind is part of the page (no CDN), and a spinner covers the markup until its styles are applied.
      */
     public static function previewDocument(string $markup, ?array $style = null): string
     {
         return '<!doctype html><html lang="id"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta http-equiv="Content-Security-Policy" content="' . self::PREVIEW_CSP . '">'
-            . '<script src="' . self::TAILWIND_CDN . '"></script>'
-            . '<link rel="stylesheet" href="' . e(UiDesignSystem::fontsUrl($style)) . '">'
+            . '<style>html:not(.ideora-ready) body{visibility:hidden}'
+            . 'html:not(.ideora-ready)::before{content:"";position:fixed;left:50%;top:50%;width:36px;height:36px;margin:-18px;box-sizing:border-box;border:3px solid #ddd6fe;border-top-color:#7f22fe;border-radius:50%;animation:ideora-spin .8s linear infinite}'
+            . '@keyframes ideora-spin{to{transform:rotate(360deg)}}</style>'
             . '<style type="text/tailwindcss">' . UiDesignSystem::tailwindTheme($style) . '</style>'
+            . '<script>' . file_get_contents(resource_path('js/preview-lib/tailwind-browser.js')) . '</script>'
+            // The fonts load in the background, a slow font server never holds up the screen
+            . '<link rel="stylesheet" media="print" onload="this.media=\'all\'" href="' . e(UiDesignSystem::fontsUrl($style)) . '">'
             . '<style>a,button{cursor:pointer}body{-webkit-font-smoothing:antialiased}*{scrollbar-width:none}*::-webkit-scrollbar{display:none}</style>'
             . '</head><body>' . $markup
             . '<script>' . file_get_contents(resource_path('js/screen-preview.js')) . '</script>'

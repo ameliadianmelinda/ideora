@@ -191,11 +191,23 @@
         deviceScale: 1,
         fitted: false,
         frameBg: {},
+        frameIsReady: null,
         designOpen: false,
         styleChoice: 'auto',
         colorChoice: 'auto',
         colorHex: @js(config('ui_generation.colors')),
         uiQueue: [],
+        uiApplying: false,
+
+        // Progress bar above every tab
+        jobVisible: false,
+        jobDone: false,
+        jobOk: false,
+        jobPercent: 0,
+        jobSeconds: 0,
+        jobPhase: '',
+        jobPhaseStart: 0,
+        jobTimer: null,
 
         projectTitle: '',
         projectDesc: '',
@@ -227,11 +239,57 @@
             this.$watch('pane', refit);
             this.$watch('isFullscreen', refit);
             this.$watch('selected', refit);
+            this.$watch('busy', (busy) => busy ? this.startJob() : this.endJob());
             refit();
         },
 
         get busy() {
-            return this.sending || this.uiStarting || this.uiRunning;
+            return this.sending || this.uiStarting || this.uiRunning || this.uiApplying;
+        },
+
+        startJob() {
+            clearInterval(this.jobTimer);
+            Object.assign(this, { jobVisible: true, jobDone: false, jobOk: false, jobPercent: 2, jobSeconds: 0, jobPhase: '' });
+            const started = Date.now();
+            this.jobTimer = setInterval(() => {
+                this.jobSeconds = Math.floor((Date.now() - started) / 1000);
+                const phase = this.sending ? 'send' : (this.uiStarting ? 'plan' : (this.uiRunning ? 'screen' + this.uiDone : 'apply'));
+                if (phase !== this.jobPhase) {
+                    this.jobPhase = phase;
+                    this.jobPhaseStart = Date.now();
+                    if (phase === 'screen0') this.jobPercent = 2;
+                }
+                // The AI does not report how far it is: the bar slows down towards the end and only fills up when it is done
+                const part = 0.95 * (1 - Math.exp(-(Date.now() - this.jobPhaseStart) / 35000));
+                const percent = this.uiRunning ? (this.uiDone + part) / Math.max(1, this.uiTotal) * 100 : (this.uiApplying ? 97 : part * 100);
+                this.jobPercent = Math.min(98, Math.max(this.jobPercent, percent));
+            }, 250);
+        },
+
+        endJob() {
+            clearInterval(this.jobTimer);
+            if (! this.jobOk) {
+                this.jobVisible = false;
+                return;
+            }
+            this.jobPercent = 100;
+            this.jobDone = true;
+            this.jobTimer = setTimeout(() => { this.jobVisible = false; }, 1500);
+        },
+
+        get jobText() {
+            if (this.jobDone) return 'Selesai diperbarui';
+            if (this.sending) return 'Lagi memperbarui proyekmu…';
+            if (this.uiStarting) return 'Lagi menyusun daftar layar…';
+            if (this.uiRunning) return this.uiCurrent.verb + ' layar ' + this.uiCurrent.number + ' dari ' + this.uiCurrent.total + (this.uiCurrent.name ? ': ' + this.uiCurrent.name : '') + '…';
+            return 'Menerapkan tampilan baru…';
+        },
+
+        get jobHint() {
+            if (this.jobDone) return '';
+            if (this.sending) return 'Biasanya 30–90 detik. Biarkan halaman ini tetap terbuka.';
+            if (this.uiRunning) return 'Sekitar 1 menit per layar. Biarkan halaman ini tetap terbuka.';
+            return 'Biarkan halaman ini tetap terbuka.';
         },
 
         openTab(id) {
@@ -280,11 +338,13 @@
             this.pendingText = text;
             this.draft = '';
             this.scrollChat();
+            const before = this.frameAddress();
 
             this.$wire.sendMessage(text).then((result) => {
                 this.sending = false;
                 this.pendingText = '';
                 if (result && result.success) {
+                    this.jobOk = true;
                     this.projectTitle = result.title;
                     this.projectDesc = result.description;
                     this.syncTitle(result.title);
@@ -297,6 +357,10 @@
                         const known = Array.from(this.$root.querySelectorAll('[data-frame]')).map((el) => Number(el.dataset.screenId));
                         if (ids.length ? ! ids.includes(this.selected) : ! known.includes(this.selected)) this.selected = ids.length ? ids[0] : known[0];
                         this.queueScreens(ids);
+                        if (! ids.length) {
+                            this.showApplying(before);
+                            return;
+                        }
                     }
                     this.notify('Proyek sudah diperbarui.');
                 } else if (result && result.replied) {
@@ -315,6 +379,22 @@
                 this.draft = text;
                 this.composerError = 'Koneksi ke server terputus. Pesanmu belum terkirim, coba kirim lagi ya.';
             });
+        },
+
+        frameAddress() {
+            const frame = this.$root.querySelector('[data-screen-id=\'' + this.selected + '\'] iframe');
+            return frame ? frame.getAttribute('src') : '';
+        },
+
+        // Colours and fonts change at once: keep the loading cover up until the new screen has its styles
+        async showApplying(before) {
+            this.uiApplying = true;
+            const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const ready = this.frameAddress() === before ? null : new Promise((resolve) => { this.frameIsReady = resolve; });
+            await Promise.all([pause(1000), Promise.race([ready, pause(8000)])]);
+            this.uiApplying = false;
+            this.notify('Tampilan sudah diperbarui.');
+            this.scrollChat();
         },
 
         // Atur tampilan dialog: device, style and color are picked before anything is generated
@@ -382,6 +462,7 @@
                 this.uiDone++;
             }
             this.generatingId = null;
+            this.jobOk = ! this.$root.querySelector('[data-frame][data-screen-status=failed]');
             this.uiRunning = false;
             this.scrollChat();
         },
@@ -423,6 +504,11 @@
                 if (typeof data.color === 'string' && /^(rgba?|oklch|oklab|lab|lch|color)\([\w\s.,%/-]+\)$/.test(data.color) && ! /^rgba\(0, 0, 0, 0\)$/.test(data.color)) {
                     this.frameBg = Object.assign({}, this.frameBg, { [id]: data.color });
                 }
+                return;
+            }
+            // The selected screen has its styles
+            if (data.type === 'ideora-ready') {
+                if (this.frameIsReady && Number(source.closest('[data-frame]').dataset.screenId) === this.selected) this.frameIsReady();
                 return;
             }
             if (data.type !== 'ideora-nav' || typeof data.slug !== 'string') return;
@@ -725,7 +811,12 @@
                                 <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:-0.15s]"></span>
                                 <span class="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400"></span>
                             </span>
-                            <span role="status" x-text="sending ? 'Lagi memperbarui proyekmu… biasanya 30–90 detik.' : (uiStarting ? 'Lagi menyusun daftar layar…' : 'Lagi ' + uiCurrent.verb.toLowerCase() + ' layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + '…')"></span>
+                            <div class="min-w-0">
+                                <span role="status" x-text="sending ? 'Lagi memperbarui proyekmu… biasanya 30–90 detik.' : (uiStarting ? 'Lagi menyusun daftar layar…' : 'Lagi ' + uiCurrent.verb.toLowerCase() + ' layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + '…')"></span>
+                                <div class="mt-2 h-1 overflow-hidden rounded-full bg-white/[0.08] lg:hidden" aria-hidden="true">
+                                    <div class="h-full rounded-full bg-violet-500 transition-[width] duration-500" :style="'width:' + jobPercent + '%'"></div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -815,6 +906,22 @@
                             </button>
                         @endforeach
                     </div>
+                </div>
+            </div>
+
+            {{-- Progress of whatever the AI is changing: above the content, so it is visible in every tab --}}
+            <div x-show="jobVisible" x-transition.opacity style="display: none;" class="shrink-0 border-b border-violet-500/20 bg-violet-500/[0.06] px-4 py-3 sm:px-6">
+                <div class="flex items-center gap-3">
+                    <svg x-show="! jobDone" class="h-5 w-5 shrink-0 animate-spin text-violet-300" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
+                    <span x-show="jobDone" style="display: none;" class="text-emerald-300"><x-dash.icon name="check" class="h-5 w-5" /></span>
+                    <div class="min-w-0 flex-1">
+                        <p role="status" class="truncate text-sm font-medium text-white" x-text="jobText"></p>
+                        <p x-show="jobHint" class="text-xs leading-relaxed text-zinc-400" x-text="jobHint"></p>
+                    </div>
+                    <span class="shrink-0 text-xs tabular-nums text-zinc-400" x-text="jobSeconds + ' detik'"></span>
+                </div>
+                <div role="progressbar" aria-label="Proses perubahan" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(jobPercent)" class="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+                    <div class="h-full rounded-full transition-[width] duration-500" :class="jobDone ? 'bg-emerald-500' : 'bg-violet-500'" :style="'width:' + jobPercent + '%'"></div>
                 </div>
             </div>
 
@@ -946,22 +1053,10 @@
                                 </div>
                             </div>
 
-                            {{-- Progress while the screens are built; a clear resume when it stopped (e.g. the page was reloaded) --}}
+                            {{-- Screens left over from a run that stopped (e.g. the page was reloaded); the running one is in the bar above --}}
                             @if ($pendingCount > 0)
-                                <div class="rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] px-4 py-3.5">
-                                    <div x-show="uiRunning" class="flex flex-col gap-3" role="status">
-                                        <div class="flex items-center gap-3">
-                                            <svg class="h-5 w-5 shrink-0 animate-spin text-violet-300" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
-                                            <div class="min-w-0 flex-1">
-                                                <p class="text-sm font-medium text-white" x-text="uiCurrent.verb + ' layar ' + uiCurrent.number + ' dari ' + uiCurrent.total + (uiCurrent.name ? ': ' + uiCurrent.name : '') + '…'"></p>
-                                                <p class="text-xs leading-relaxed text-zinc-400">Sekitar 1 menit per layar. Biarkan halaman ini tetap terbuka.</p>
-                                            </div>
-                                        </div>
-                                        <div class="h-1.5 overflow-hidden rounded-full bg-white/[0.08]" aria-hidden="true">
-                                            <div class="h-full rounded-full bg-violet-500 transition-[width] duration-500" :style="'width:' + Math.max(6, uiCurrent.percent) + '%'"></div>
-                                        </div>
-                                    </div>
-                                    <div x-show="! uiRunning" class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                <div x-show="! uiRunning" class="rounded-2xl border border-violet-500/20 bg-violet-500/[0.06] px-4 py-3.5">
+                                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
                                         <div class="flex min-w-0 flex-1 items-start gap-3">
                                             <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-300" aria-hidden="true">
                                                 <x-dash.icon name="clock" class="h-4 w-4" />
@@ -1000,6 +1095,14 @@
 
                             {{-- Stage: the same frames are shown one at a time (prototype) or as a grid (overview) --}}
                             <div x-ref="stage" data-mobile="{{ $isMobile ? 1 : 0 }}" x-show="mode !== 'code'" class="invisible relative rounded-2xl border border-white/10 bg-white/[0.02] bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,0.06)_1px,transparent_0)] bg-[length:20px_20px] p-4 [&:fullscreen]:overflow-auto [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen]:bg-zinc-950" :class="{ 'invisible': ! fitted }">
+                                {{-- A change was sent: the prototype shows that it is being worked on --}}
+                                <div x-show="sending || uiApplying" x-transition.opacity style="display: none;" class="absolute inset-0 z-20 flex justify-center rounded-2xl bg-zinc-950/60 p-4 backdrop-blur-[2px]">
+                                    <div role="status" class="sticky top-1/3 flex h-fit max-w-xs flex-col items-center gap-3 self-center rounded-2xl border border-white/10 bg-[#100f1b] px-6 py-5 text-center shadow-2xl">
+                                        <svg class="h-9 w-9 shrink-0 animate-spin text-violet-400" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
+                                        <p class="text-sm font-medium text-white" x-text="uiApplying ? 'Menerapkan tampilan baru…' : 'Lagi memproses perubahanmu…'"></p>
+                                        <p class="text-xs leading-relaxed text-zinc-400" x-text="uiApplying ? 'Sebentar lagi selesai.' : 'Biarkan halaman ini tetap terbuka.'"></p>
+                                    </div>
+                                </div>
                                 <p x-show="mode === 'overview'" style="display: none;" class="mb-4 text-xs text-zinc-400">Klik salah satu layar untuk melihat pilihan: coba, salin kode, atau unduh.</p>
 
                                 <div :class="mode === 'overview' ? @js($frameGrid) : 'flex justify-center'">
@@ -1080,9 +1183,13 @@
                                                             </div>
                                                             {{-- A change from the chat: the old version stays visible until the new one is ready --}}
                                                             @if ($screen->status !== 'ready')
-                                                                <div class="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
+                                                                <div x-show="generatingId === {{ $screen->id }}" style="display: none;" role="status" class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-950/60 p-4 text-center backdrop-blur-[2px]">
+                                                                    <svg class="h-9 w-9 shrink-0 animate-spin text-violet-400" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
+                                                                    <p class="text-sm font-medium text-[#fff]">Layar ini sedang diperbarui…</p>
+                                                                    <p class="text-xs text-[#d4d4d8]">Sekitar 1 menit</p>
+                                                                </div>
+                                                                <div x-show="generatingId !== {{ $screen->id }}" class="pointer-events-none absolute inset-x-3 top-3 flex justify-center">
                                                                     <div class="pointer-events-auto flex min-h-9 items-center gap-2 rounded-full bg-zinc-900/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
-                                                                        <span x-show="generatingId === {{ $screen->id }}" style="display: none;" class="flex items-center gap-2"><svg class="h-3.5 w-3.5 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle><path d="M22 12a10 10 0 0 0-10-10" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>Sedang diperbarui… ±1 menit</span>
                                                                         <span x-show="generatingId !== {{ $screen->id }} && isQueued({{ $screen->id }})" style="display: none;">Menunggu giliran…</span>
                                                                         <span x-show="generatingId !== {{ $screen->id }} && ! isQueued({{ $screen->id }})" class="flex items-center gap-3">
                                                                             {{ $screen->status === 'failed' ? 'Layar ini gagal diperbarui' : 'Layar ini belum diperbarui' }}

@@ -179,11 +179,13 @@ class ProjectDetail extends Component
     {
         @set_time_limit(180);
 
-        // Current state (PRD, tech stack, work plan as JSON, database) + standards and size limits
-        $prompt = ProjectSpecPrompt::forChange($this->project, $requestText);
-
         try {
-            $aiResult = AIService::call($prompt);
+            // "Ubah warnanya jadi pink" needs no AI. Everything else gets the current state
+            // (PRD, tech stack, work plan as JSON, database, screens) + standards and size limits.
+            $plain = $this->project->screens()->exists() ? ProjectStudio::plainLookRequest($requestText) : null;
+            $aiResult = $plain
+                ? ['data' => $plain]
+                : AIService::call(ProjectSpecPrompt::forChange($this->project, $requestText));
             if (isset($aiResult['error'])) {
                 return ['error' => $aiResult['error']];
             }
@@ -315,7 +317,7 @@ class ProjectDetail extends Component
         if (isset($plan['error'])) {
             ProjectStudio::refund($workspace, $cost, "Token dikembalikan: generate tampilan {$this->project->title} gagal", $user->id);
 
-            return ['error' => $plan['error']];
+            return ['error' => ProjectStudio::readableError($plan['error'])];
         }
 
         DB::transaction(function () use ($plan, $platform) {

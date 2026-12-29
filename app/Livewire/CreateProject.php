@@ -89,7 +89,7 @@ class CreateProject extends Component
         try {
             $aiResult = AIService::call($prompt);
             if (isset($aiResult['error'])) {
-                return ['error' => $aiResult['error']];
+                return ['error' => \App\Services\ProjectStudio::readableError($aiResult['error'])];
             }
             $data = $aiResult['data'];
 
